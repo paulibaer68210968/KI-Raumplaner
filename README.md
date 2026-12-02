@@ -1,65 +1,30 @@
-# KI-Raumplaner & 3D-Wohnungsplaner für dein Zuhause
+# KI-Raumplaner & 3D-Wohnungsplaner
 
-**Intelligenter Raumplaner für alle, die ihr Zuhause neu planen möchten.**  
-Ob Zimmer einrichten, Haus bauen, Haus einrichten oder moderne KI-Raumgestaltung nutzen – mit dem KI-Raumplaner planst du dein Zuhause einfach, kreativ und realistisch.
+Intelligenter Raumplaner (ähnlich Planner 5D) – Open Source, Flutter, Android first.
 
-## Aktueller Stand (MVP – funktionsfähig!)
+## Aktueller Stand
 
 ### ✅ Fertig
+- **2D-Grundriss-Editor**: Wände zeichnen, Grid-Snap, Pan/Zoom
+- **Türen & Fenster**: platzieren + nachträglich bearbeiten (Breite, Fensterbank, löschen)
+- **Raum-Erkennung**: geschlossene Räume automatisch finden + m² anzeigen
+- **Möbel platzieren**:
+  - Eigener **stilisierter Katalog** (Sofa, Bett, Tisch, Schrank, Stuhl, Regal, Pflanze …)
+  - **Keine echten IKEA-/Markenmodelle** (Copyright) – freie geometrische Formen mit realistischen Maßen
+  - Platzieren, verschieben, drehen, löschen
+- **3D-Viewer**: Wände mit Öffnungen + Möbel als Boxen
 
-**2D-Grundriss-Editor**
-- Wände per Drag & Drop zeichnen + Grid-Snap
-- **Türen & Fenster** – Werkzeug wählen und auf eine Wand tippen
-- Pan & Zoom
-- Rückgängig / Alles löschen
+### Nächste Ideen
+- Bessere 3D-Modelle / Materialien
+- KI-Layout-Vorschläge
+- AR
+- Projekte speichern
 
-**Raum-Erkennung**
-- Automatische Erkennung geschlossener Räume aus den Wänden
-- Farbige Flächen + Name + Fläche in m²
-- Live-Update beim Zeichnen
-
-**3D-Viewer**
-- Extrusion der 2D-Wände in 3D
-- **Öffnungen** (Türen/Fenster) werden als echte Aussparungen dargestellt
-- Interaktive Rotation + Zoom
-
-**Weitere Grundlagen**
-- Modelle: `Wall`, `Opening`, `Room`, `FloorPlan`
-- `RoomDetector`-Service (Graph + Cycle Detection)
-
-### Nächste Schritte
-1. Möbelkatalog + Drag-&-Drop
-2. Bessere 3D-Engine / Materialien
-3. KI-Vorschläge
-4. AR-Modus
-5. Projekte speichern (Hive / JSON)
-6. Türen/Fenster nachträglich bearbeiten (Größe, Position)
-
-### Technologie
-- Flutter + CustomPainter
-- vector_math für 3D
-- Reine Dart-Raum-Erkennung
-
-### Projektstruktur
-```
-lib/
-  main.dart
-  models/
-    wall.dart
-    opening.dart
-    room.dart
-    floor_plan.dart
-  services/
-    room_detector.dart
-  features/
-    floorplan/
-      floor_plan_editor.dart
-    room3d/
-      room_3d_viewer.dart
-```
+## Möbelkatalog – Hinweis
+Es gibt **keinen offiziellen IKEA-Katalog**. Echte Marken-3D-Modelle sind urheberrechtlich geschützt.  
+Deshalb enthält die App einen **eigenen, freien Katalog** mit stilisierten Formen und typischen Maßen (z. B. 3-Sitzer 2,2 m, Doppelbett 1,8 × 2,0 m). Später können echte Open-Source-GLB-Modelle ergänzt werden.
 
 ## Schnellstart
-
 ```bash
 git clone https://github.com/paulibaer68210968/KI-Raumplaner.git
 cd KI-Raumplaner
@@ -67,17 +32,11 @@ flutter pub get
 flutter run
 ```
 
-1. „Grundriss zeichnen“ oder „Neues Projekt“
-2. Wände zu einem **geschlossenen Raum** zeichnen → Räume werden automatisch erkannt und eingefärbt
-3. Werkzeug **„Tür“** oder **„Fenster“** wählen und auf eine Wand tippen
-4. „In 3D ansehen“ → Öffnungen sind als Lücken sichtbar
-
-## Mitmachen
-Pull Requests und Issues willkommen!
+1. Wände zu einem Raum zeichnen  
+2. Tür/Fenster-Werkzeug → auf Wand tippen (nochmal tippen = bearbeiten)  
+3. „Möbel“ → Katalog öffnen → Möbel wählen → in den Raum tippen  
+4. Ausgewähltes Möbel verschieben / drehen / löschen  
+5. „In 3D ansehen“
 
 ## Lizenz
 MIT
-
----
-
-**Lass uns gemeinsam den intelligenten Raumplaner bauen!** 🏠✨
