@@ -20,12 +20,10 @@ class FurnitureItem {
   final FurnitureType type;
   final String name;
   final String category;
-  final double width;  // Meter
-  final double depth;  // Meter
-  final double height; // Meter
+  final double width;
+  final double depth;
+  final double height;
   final Color color;
-
-  /// Optionaler Pfad zu einer .glb Datei (z. B. 'assets/furniture/kenney/sofa.glb')
   final String? modelAsset;
 
   const FurnitureItem({
@@ -41,7 +39,6 @@ class FurnitureItem {
   });
 }
 
-/// Platzierte Instanz eines Möbelstücks im Grundriss.
 class PlacedFurniture {
   String id;
   FurnitureType type;
@@ -126,11 +123,9 @@ class PlacedFurniture {
   }
 }
 
-/// Katalog mit stilisierten Platzhaltern + vorbereiteten Kenney-GLB-Pfaden.
-/// Sobald die .glb-Dateien unter assets/furniture/kenney/ liegen, werden sie genutzt.
+/// Katalog mit Kenney Furniture Kit (CC0) GLB-Pfaden.
 class FurnitureCatalog {
   static const List<FurnitureItem> items = [
-    // Wohnzimmer
     FurnitureItem(
       id: 'sofa_3s',
       type: FurnitureType.sofa,
@@ -140,7 +135,7 @@ class FurnitureCatalog {
       depth: 0.9,
       height: 0.85,
       color: Color(0xFF5D4037),
-      modelAsset: 'assets/furniture/kenney/sofa.glb',
+      modelAsset: 'assets/furniture/kenney/loungeSofa.glb',
     ),
     FurnitureItem(
       id: 'sofa_2s',
@@ -151,7 +146,7 @@ class FurnitureCatalog {
       depth: 0.9,
       height: 0.85,
       color: Color(0xFF6D4C41),
-      modelAsset: 'assets/furniture/kenney/sofa.glb',
+      modelAsset: 'assets/furniture/kenney/loungeSofa.glb',
     ),
     FurnitureItem(
       id: 'armchair',
@@ -162,7 +157,7 @@ class FurnitureCatalog {
       depth: 0.9,
       height: 0.9,
       color: Color(0xFF8D6E63),
-      modelAsset: 'assets/furniture/kenney/chair.glb',
+      modelAsset: 'assets/furniture/kenney/loungeChair.glb',
     ),
     FurnitureItem(
       id: 'coffee_table',
@@ -173,7 +168,7 @@ class FurnitureCatalog {
       depth: 0.6,
       height: 0.45,
       color: Color(0xFFA1887F),
-      modelAsset: 'assets/furniture/kenney/table.glb',
+      modelAsset: 'assets/furniture/kenney/tableCoffee.glb',
     ),
     FurnitureItem(
       id: 'tv',
@@ -184,10 +179,8 @@ class FurnitureCatalog {
       depth: 0.4,
       height: 0.5,
       color: Color(0xFF37474F),
-      modelAsset: 'assets/furniture/kenney/cabinet.glb',
+      modelAsset: 'assets/furniture/kenney/cabinetTelevision.glb',
     ),
-
-    // Esszimmer
     FurnitureItem(
       id: 'dining_table',
       type: FurnitureType.diningTable,
@@ -210,8 +203,6 @@ class FurnitureCatalog {
       color: Color(0xFF6D4C41),
       modelAsset: 'assets/furniture/kenney/chair.glb',
     ),
-
-    // Schlafzimmer
     FurnitureItem(
       id: 'bed_double',
       type: FurnitureType.bed,
@@ -221,7 +212,7 @@ class FurnitureCatalog {
       depth: 2.0,
       height: 0.6,
       color: Color(0xFF455A64),
-      modelAsset: 'assets/furniture/kenney/bed.glb',
+      modelAsset: 'assets/furniture/kenney/bedDouble.glb',
     ),
     FurnitureItem(
       id: 'bed_single',
@@ -232,7 +223,7 @@ class FurnitureCatalog {
       depth: 2.0,
       height: 0.55,
       color: Color(0xFF546E7A),
-      modelAsset: 'assets/furniture/kenney/bed.glb',
+      modelAsset: 'assets/furniture/kenney/bedSingle.glb',
     ),
     FurnitureItem(
       id: 'wardrobe',
@@ -243,10 +234,8 @@ class FurnitureCatalog {
       depth: 0.6,
       height: 2.2,
       color: Color(0xFF5D4037),
-      modelAsset: 'assets/furniture/kenney/cabinet.glb',
+      modelAsset: 'assets/furniture/kenney/bookcaseClosed.glb',
     ),
-
-    // Arbeitszimmer
     FurnitureItem(
       id: 'desk',
       type: FurnitureType.desk,
@@ -256,7 +245,7 @@ class FurnitureCatalog {
       depth: 0.7,
       height: 0.75,
       color: Color(0xFF6D4C41),
-      modelAsset: 'assets/furniture/kenney/table.glb',
+      modelAsset: 'assets/furniture/kenney/desk.glb',
     ),
     FurnitureItem(
       id: 'office_chair',
@@ -267,7 +256,7 @@ class FurnitureCatalog {
       depth: 0.6,
       height: 1.1,
       color: Color(0xFF37474F),
-      modelAsset: 'assets/furniture/kenney/chair.glb',
+      modelAsset: 'assets/furniture/kenney/chairDesk.glb',
     ),
     FurnitureItem(
       id: 'shelf',
@@ -278,10 +267,8 @@ class FurnitureCatalog {
       depth: 0.35,
       height: 1.8,
       color: Color(0xFF8D6E63),
-      modelAsset: 'assets/furniture/kenney/bookcase.glb',
+      modelAsset: 'assets/furniture/kenney/bookcaseOpen.glb',
     ),
-
-    // Deko
     FurnitureItem(
       id: 'plant',
       type: FurnitureType.plant,
@@ -291,7 +278,7 @@ class FurnitureCatalog {
       depth: 0.4,
       height: 1.2,
       color: Color(0xFF2E7D32),
-      modelAsset: 'assets/furniture/kenney/plant.glb',
+      modelAsset: 'assets/furniture/kenney/pottedPlant.glb',
     ),
     FurnitureItem(
       id: 'lamp',
@@ -302,7 +289,7 @@ class FurnitureCatalog {
       depth: 0.35,
       height: 1.6,
       color: Color(0xFFFFF8E1),
-      modelAsset: 'assets/furniture/kenney/lamp.glb',
+      modelAsset: 'assets/furniture/kenney/lampRoundFloor.glb',
     ),
   ];
 
