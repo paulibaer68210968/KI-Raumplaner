@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'features/floorplan/floor_plan_editor.dart';
 
 void main() {
   runApp(const KiRaumplanerApp());
@@ -40,7 +41,9 @@ class HomeScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.lightbulb_outline),
             onPressed: () {
-              // TODO: KI-Vorschläge öffnen
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text('KI-Vorschläge kommen in einem späteren Update...')),
+              );
             },
             tooltip: 'KI-Vorschläge',
           ),
@@ -68,9 +71,8 @@ class HomeScreen extends StatelessWidget {
               title: 'Grundriss zeichnen',
               subtitle: '2D-Plan erstellen und in 3D umwandeln',
               onTap: () {
-                // TODO: Navigate to FloorPlanEditor
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Grundriss-Editor kommt bald...')),
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
                 );
               },
             ),
@@ -91,8 +93,9 @@ class HomeScreen extends StatelessWidget {
               title: '3D & AR Ansicht',
               subtitle: 'Realistisch visualisieren und in Originalgröße sehen',
               onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('3D/AR Viewer kommt bald...')),
+                // Gehe zuerst in den Editor, dort gibt es den 3D-Button
+                Navigator.of(context).push(
+                  MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
                 );
               },
             ),
@@ -118,7 +121,9 @@ class HomeScreen extends StatelessWidget {
       ),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () {
-          // TODO: Neues Projekt starten
+          Navigator.of(context).push(
+            MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
+          );
         },
         icon: const Icon(Icons.add),
         label: const Text('Neues Projekt'),
