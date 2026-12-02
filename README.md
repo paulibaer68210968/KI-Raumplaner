@@ -5,24 +5,22 @@ Intelligenter Raumplaner (ähnlich Planner 5D) – Open Source, Flutter, Android
 ## Aktueller Stand
 
 ### ✅ Fertig
-- **2D-Grundriss-Editor**: Wände zeichnen, Grid-Snap, Pan/Zoom
-- **Türen & Fenster**: platzieren + nachträglich bearbeiten (Breite, Fensterbank, löschen)
-- **Raum-Erkennung**: geschlossene Räume automatisch finden + m² anzeigen
-- **Möbel platzieren**:
-  - Eigener **stilisierter Katalog** (Sofa, Bett, Tisch, Schrank, Stuhl, Regal, Pflanze …)
-  - **Keine echten IKEA-/Markenmodelle** (Copyright) – freie geometrische Formen mit realistischen Maßen
-  - Platzieren, verschieben, drehen, löschen
-- **3D-Viewer**: Wände mit Öffnungen + Möbel als Boxen
+- **2D-Grundriss-Editor**: Wände, Türen, Fenster, Raum-Erkennung
+- **Möbel platzieren**: Katalog + verschieben / drehen / löschen
+- **3D-Viewer**: Wände mit Öffnungen + Möbel-Boxen
+- **Vorbereitung für echte GLB-Modelle** (Kenney Furniture Kit)
 
-### Nächste Ideen
-- Bessere 3D-Modelle / Materialien
-- KI-Layout-Vorschläge
-- AR
-- Projekte speichern
+### Open-Source 3D-Modelle (GLB)
 
-## Möbelkatalog – Hinweis
-Es gibt **keinen offiziellen IKEA-Katalog**. Echte Marken-3D-Modelle sind urheberrechtlich geschützt.  
-Deshalb enthält die App einen **eigenen, freien Katalog** mit stilisierten Formen und typischen Maßen (z. B. 3-Sitzer 2,2 m, Doppelbett 1,8 × 2,0 m). Später können echte Open-Source-GLB-Modelle ergänzt werden.
+Siehe ausführlich: **[ASSETS.md](ASSETS.md)**
+
+**Empfohlen: Kenney Furniture Kit (140 Modelle, CC0)**
+- https://kenney.nl/assets/furniture-kit
+- Fertiges GLB-Pack: https://eclair-assets.itch.io/furniture-kit-glb-pack-140-free-cc0-3d-models
+
+Nach dem Download die `.glb`-Dateien nach `assets/furniture/kenney/` legen und in `pubspec.yaml` freischalten.
+
+Der Katalog ist bereits mit `modelAsset`-Pfaden vorbereitet. `model_viewer_plus` ist im `pubspec.yaml` eingetragen.
 
 ## Schnellstart
 ```bash
@@ -31,12 +29,6 @@ cd KI-Raumplaner
 flutter pub get
 flutter run
 ```
-
-1. Wände zu einem Raum zeichnen  
-2. Tür/Fenster-Werkzeug → auf Wand tippen (nochmal tippen = bearbeiten)  
-3. „Möbel“ → Katalog öffnen → Möbel wählen → in den Raum tippen  
-4. Ausgewähltes Möbel verschieben / drehen / löschen  
-5. „In 3D ansehen“
 
 ## Lizenz
 MIT
