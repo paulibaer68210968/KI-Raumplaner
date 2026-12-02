@@ -26,5 +26,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/furniture/
-    - assets/furniture/kenney/
+    assets/furniture/
+    assets/furniture/kenney/
