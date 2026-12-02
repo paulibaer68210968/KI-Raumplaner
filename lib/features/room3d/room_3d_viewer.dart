@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:vector_math/vector_math_64.dart' as vm;
 import '../../models/floor_plan.dart';
 import '../../models/wall.dart';
+import '../../models/opening.dart';
 
 class Room3DViewer extends StatefulWidget {
   final FloorPlan plan;
@@ -14,9 +15,8 @@ class Room3DViewer extends StatefulWidget {
 }
 
 class _Room3DViewerState extends State<Room3DViewer> {
-  // Kamera-Steuerung
-  double _rotationY = 0.6; // horizontal
-  double _rotationX = 0.4; // vertikal (Neigung)
+  double _rotationY = 0.6;
+  double _rotationX = 0.4;
   double _zoom = 1.0;
   Offset _pan = Offset.zero;
 
@@ -31,10 +31,8 @@ class _Room3DViewerState extends State<Room3DViewer> {
   void _onScaleUpdate(ScaleUpdateDetails details) {
     setState(() {
       if (details.pointerCount >= 2) {
-        // Zoom
         _zoom = (_lastScale * details.scale).clamp(0.3, 4.0);
       } else {
-        // Rotation / Pan
         final delta = details.focalPoint - _lastFocal;
         _rotationY += delta.dx * 0.008;
         _rotationX = (_rotationX + delta.dy * 0.006).clamp(-0.2, 1.4);
@@ -90,7 +88,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: const Text(
               'Ein Finger = Drehen  •  Zwei Finger = Zoomen\n'
-              'Die Wände werden aus deinem 2D-Grundriss extrudiert.',
+              'Wände mit Türen & Fenstern werden mit Öffnungen dargestellt.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13),
             ),
@@ -103,7 +101,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
 
 class _Room3DPainter extends CustomPainter {
   final List<Wall> walls;
-  final double scale; // px pro Meter aus dem 2D-Plan
+  final double scale;
   final double rotationY;
   final double rotationX;
   final double zoom;
@@ -118,7 +116,6 @@ class _Room3DPainter extends CustomPainter {
     required this.pan,
   });
 
-  // 2D-Pixel → Meter
   vm.Vector3 _toMeters(Offset p) {
     return vm.Vector3(p.dx / scale, 0, p.dy / scale);
   }
@@ -127,29 +124,24 @@ class _Room3DPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final center = Offset(size.width / 2, size.height / 2) + pan;
 
-    // Transformationsmatrix aufbauen
     final matrix = vm.Matrix4.identity()
       ..translateByVector3(vm.Vector3(center.dx, center.dy, 0))
-      ..scaleByDouble(80.0 * zoom, 80.0 * zoom, 80.0 * zoom, 1.0) // Meter → Pixel
+      ..scaleByDouble(80.0 * zoom, 80.0 * zoom, 80.0 * zoom, 1.0)
       ..rotateX(rotationX)
       ..rotateY(rotationY);
 
-    // Boden zeichnen (einfaches Rechteck um den Plan)
     if (walls.isNotEmpty) {
-      _drawFloor(canvas, matrix, size);
+      _drawFloor(canvas, matrix);
     }
 
-    // Jede Wand als 3D-Quader (eigentlich 4 Punkte + Höhe)
     for (final wall in walls) {
-      _drawWall(canvas, matrix, wall);
+      _drawWallWithOpenings(canvas, matrix, wall);
     }
 
-    // Achsen-Hilfe (optional, dezent)
     _drawAxes(canvas, matrix);
   }
 
-  void _drawFloor(Canvas canvas, vm.Matrix4 matrix, Size size) {
-    // Bounding Box der Wände finden
+  void _drawFloor(Canvas canvas, vm.Matrix4 matrix) {
     double minX = double.infinity, maxX = -double.infinity;
     double minZ = double.infinity, maxZ = -double.infinity;
 
@@ -162,7 +154,6 @@ class _Room3DPainter extends CustomPainter {
       maxZ = math.max(maxZ, math.max(a.z, b.z));
     }
 
-    // Etwas Rand
     minX -= 1;
     maxX += 1;
     minZ -= 1;
@@ -184,9 +175,7 @@ class _Room3DPainter extends CustomPainter {
 
     canvas.drawPath(
       path,
-      Paint()
-        ..color = const Color(0xFFB0BEC5).withValues(alpha: 0.5)
-        ..style = PaintingStyle.fill,
+      Paint()..color = const Color(0xFFB0BEC5).withValues(alpha: 0.5),
     );
     canvas.drawPath(
       path,
@@ -197,16 +186,81 @@ class _Room3DPainter extends CustomPainter {
     );
   }
 
-  void _drawWall(Canvas canvas, vm.Matrix4 matrix, Wall wall) {
-    final start = _toMeters(wall.start);
-    final end = _toMeters(wall.end);
+  void _drawWallWithOpenings(Canvas canvas, vm.Matrix4 matrix, Wall wall) {
+    final startM = _toMeters(wall.start);
+    final endM = _toMeters(wall.end);
+    final dir = (endM - startM);
+    final wallLen = dir.length;
+    if (wallLen < 1e-6) return;
+
+    final dirN = dir / wallLen;
     final h = wall.height;
 
-    // Die 4 Eckpunkte der Wandfläche (vereinfacht – eine Seite)
-    final p1 = _project(matrix, start);
-    final p2 = _project(matrix, end);
-    final p3 = _project(matrix, end + vm.Vector3(0, h, 0));
-    final p4 = _project(matrix, start + vm.Vector3(0, h, 0));
+    if (wall.openings.isEmpty) {
+      _drawWallSegment(canvas, matrix, startM, endM, 0, h);
+      return;
+    }
+
+    // Öffnungen sortieren
+    final sorted = List<Opening>.from(wall.openings)
+      ..sort((a, b) => a.position.compareTo(b.position));
+
+    double cursor = 0.0; // 0..1
+
+    for (final op in sorted) {
+      final half = (op.width / 2) / wallLen; // relative Hälfte
+      final t0 = (op.position - half).clamp(0.0, 1.0);
+      final t1 = (op.position + half).clamp(0.0, 1.0);
+
+      // Wandstück vor der Öffnung
+      if (t0 > cursor + 0.001) {
+        final a = startM + dirN * (cursor * wallLen);
+        final b = startM + dirN * (t0 * wallLen);
+        _drawWallSegment(canvas, matrix, a, b, 0, h);
+      }
+
+      // Über und unter der Öffnung (falls Fenster)
+      final sill = op.sillHeight;
+      final top = (sill + op.height).clamp(0.0, h);
+
+      if (sill > 0.05) {
+        // Unterer Teil (Brüstung)
+        final a = startM + dirN * (t0 * wallLen);
+        final b = startM + dirN * (t1 * wallLen);
+        _drawWallSegment(canvas, matrix, a, b, 0, sill);
+      }
+      if (top < h - 0.05) {
+        // Oberer Teil (Sturz)
+        final a = startM + dirN * (t0 * wallLen);
+        final b = startM + dirN * (t1 * wallLen);
+        _drawWallSegment(canvas, matrix, a, b, top, h);
+      }
+
+      // Bei Türen optional einen leichten Rahmen andeuten (hier weggelassen)
+
+      cursor = t1;
+    }
+
+    // Rest der Wand nach der letzten Öffnung
+    if (cursor < 0.999) {
+      final a = startM + dirN * (cursor * wallLen);
+      final b = endM;
+      _drawWallSegment(canvas, matrix, a, b, 0, h);
+    }
+  }
+
+  void _drawWallSegment(
+    Canvas canvas,
+    vm.Matrix4 matrix,
+    vm.Vector3 start,
+    vm.Vector3 end,
+    double y0,
+    double y1,
+  ) {
+    final p1 = _project(matrix, start + vm.Vector3(0, y0, 0));
+    final p2 = _project(matrix, end + vm.Vector3(0, y0, 0));
+    final p3 = _project(matrix, end + vm.Vector3(0, y1, 0));
+    final p4 = _project(matrix, start + vm.Vector3(0, y1, 0));
 
     final path = Path()
       ..moveTo(p1.dx, p1.dy)
@@ -215,21 +269,16 @@ class _Room3DPainter extends CustomPainter {
       ..lineTo(p4.dx, p4.dy)
       ..close();
 
-    // Füllung
     canvas.drawPath(
       path,
-      Paint()
-        ..color = const Color(0xFF546E7A)
-        ..style = PaintingStyle.fill,
+      Paint()..color = const Color(0xFF546E7A),
     );
-
-    // Kanten
     canvas.drawPath(
       path,
       Paint()
         ..color = const Color(0xFF263238)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0,
+        ..strokeWidth = 1.8,
     );
   }
 
@@ -239,22 +288,17 @@ class _Room3DPainter extends CustomPainter {
     final yEnd = _project(matrix, vm.Vector3(0, 2, 0));
     final zEnd = _project(matrix, vm.Vector3(0, 0, 2));
 
-    final paintX = Paint()..color = Colors.red..strokeWidth = 2;
-    final paintY = Paint()..color = Colors.green..strokeWidth = 2;
-    final paintZ = Paint()..color = Colors.blue..strokeWidth = 2;
-
-    canvas.drawLine(origin, xEnd, paintX);
-    canvas.drawLine(origin, yEnd, paintY);
-    canvas.drawLine(origin, zEnd, paintZ);
+    canvas.drawLine(origin, xEnd, Paint()..color = Colors.red..strokeWidth = 2);
+    canvas.drawLine(origin, yEnd, Paint()..color = Colors.green..strokeWidth = 2);
+    canvas.drawLine(origin, zEnd, Paint()..color = Colors.blue..strokeWidth = 2);
   }
 
   Offset _project(vm.Matrix4 matrix, vm.Vector3 point) {
     final transformed = matrix.transform3(point);
-    // Einfache Perspektive (je weiter weg, desto kleiner)
     final perspective = 1.0 / (1.0 + transformed.z * 0.15);
     return Offset(
       transformed.x * perspective,
-      -transformed.y * perspective, // Y nach oben
+      -transformed.y * perspective,
     );
   }
 
