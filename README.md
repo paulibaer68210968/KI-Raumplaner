@@ -93,6 +93,12 @@ flutter run
 
 Dann: **„Grundriss zeichnen“** oder **„Neues Projekt“** → Wände ziehen → Button **„In 3D ansehen“**.
 
+## Android-APK mit GitHub Actions
+
+Der Workflow **Build Android APK** erstellt automatisch eine Release-APK bei Pushes und Pull Requests gegen `main`. Du kannst ihn auch manuell starten: Im Repository **Actions → Build Android APK → Run workflow** auswählen. Nach erfolgreichem Lauf findest du unter **Artifacts** das ZIP `ki-raumplaner-apk`; darin liegt `app-release.apk` (14 Tage verfügbar).
+
+Da das Repository noch keine Android-Plattformdateien enthält, erzeugt der Workflow diese vor dem Build automatisch. Für eine Veröffentlichung im Play Store muss zusätzlich ein eigener Release-Schlüssel sicher als GitHub Secret eingerichtet werden.
+
 ## Mitmachen
 Pull Requests, Issues und Ideen sind willkommen!  
 Ziel: Eine leistungsstarke, kostenlose / Open-Source-Alternative für Raumplanung auf Android (und darüber hinaus).
