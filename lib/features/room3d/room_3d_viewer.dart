@@ -4,6 +4,7 @@ import 'package:vector_math/vector_math_64.dart' as vm;
 import '../../models/floor_plan.dart';
 import '../../models/wall.dart';
 import '../../models/opening.dart';
+import '../../models/furniture.dart';
 
 class Room3DViewer extends StatefulWidget {
   final FloorPlan plan;
@@ -72,6 +73,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
                 child: CustomPaint(
                   painter: _Room3DPainter(
                     walls: widget.plan.walls,
+                    furniture: widget.plan.furniture,
                     scale: widget.plan.scale,
                     rotationY: _rotationY,
                     rotationX: _rotationX,
@@ -88,7 +90,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: const Text(
               'Ein Finger = Drehen  •  Zwei Finger = Zoomen\n'
-              'Wände mit Türen & Fenstern werden mit Öffnungen dargestellt.',
+              'Wände, Öffnungen und Möbel werden in 3D dargestellt.',
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 13),
             ),
@@ -101,6 +103,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
 
 class _Room3DPainter extends CustomPainter {
   final List<Wall> walls;
+  final List<PlacedFurniture> furniture;
   final double scale;
   final double rotationY;
   final double rotationX;
@@ -109,6 +112,7 @@ class _Room3DPainter extends CustomPainter {
 
   _Room3DPainter({
     required this.walls,
+    required this.furniture,
     required this.scale,
     required this.rotationY,
     required this.rotationX,
@@ -138,7 +142,63 @@ class _Room3DPainter extends CustomPainter {
       _drawWallWithOpenings(canvas, matrix, wall);
     }
 
+    for (final f in furniture) {
+      _drawFurnitureBox(canvas, matrix, f);
+    }
+
     _drawAxes(canvas, matrix);
+  }
+
+  void _drawFurnitureBox(Canvas canvas, vm.Matrix4 matrix, PlacedFurniture f) {
+    final pos = _toMeters(f.position);
+    final w = f.width;
+    final d = f.depth;
+    final h = f.height;
+
+    // Simple axis-aligned box for now (rotation can be added later)
+    final hw = w / 2;
+    final hd = d / 2;
+
+    final corners = [
+      vm.Vector3(pos.x - hw, 0, pos.z - hd),
+      vm.Vector3(pos.x + hw, 0, pos.z - hd),
+      vm.Vector3(pos.x + hw, 0, pos.z + hd),
+      vm.Vector3(pos.x - hw, 0, pos.z + hd),
+      vm.Vector3(pos.x - hw, h, pos.z - hd),
+      vm.Vector3(pos.x + hw, h, pos.z - hd),
+      vm.Vector3(pos.x + hw, h, pos.z + hd),
+      vm.Vector3(pos.x - hw, h, pos.z + hd),
+    ];
+
+    final projected = corners.map((c) => _project(matrix, c)).toList();
+
+    // Draw faces (simple, no proper depth sorting)
+    final faces = [
+      [0, 1, 2, 3], // bottom
+      [4, 5, 6, 7], // top
+      [0, 1, 5, 4],
+      [1, 2, 6, 5],
+      [2, 3, 7, 6],
+      [3, 0, 4, 7],
+    ];
+
+    for (final face in faces) {
+      final path = Path()
+        ..moveTo(projected[face[0]].dx, projected[face[0]].dy)
+        ..lineTo(projected[face[1]].dx, projected[face[1]].dy)
+        ..lineTo(projected[face[2]].dx, projected[face[2]].dy)
+        ..lineTo(projected[face[3]].dx, projected[face[3]].dy)
+        ..close();
+
+      canvas.drawPath(path, Paint()..color = f.color.withValues(alpha: 0.85));
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = Colors.black54
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0,
+      );
+    }
   }
 
   void _drawFloor(Canvas canvas, vm.Matrix4 matrix) {
@@ -173,17 +233,8 @@ class _Room3DPainter extends CustomPainter {
       ..lineTo(points[3].dx, points[3].dy)
       ..close();
 
-    canvas.drawPath(
-      path,
-      Paint()..color = const Color(0xFFB0BEC5).withValues(alpha: 0.5),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFF78909C)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
-    );
+    canvas.drawPath(path, Paint()..color = const Color(0xFFB0BEC5).withValues(alpha: 0.5));
+    canvas.drawPath(path, Paint()..color = const Color(0xFF78909C)..style = PaintingStyle.stroke..strokeWidth = 1.5);
   }
 
   void _drawWallWithOpenings(Canvas canvas, vm.Matrix4 matrix, Wall wall) {
@@ -201,62 +252,44 @@ class _Room3DPainter extends CustomPainter {
       return;
     }
 
-    // Öffnungen sortieren
-    final sorted = List<Opening>.from(wall.openings)
-      ..sort((a, b) => a.position.compareTo(b.position));
-
-    double cursor = 0.0; // 0..1
+    final sorted = List<Opening>.from(wall.openings)..sort((a, b) => a.position.compareTo(b.position));
+    double cursor = 0.0;
 
     for (final op in sorted) {
-      final half = (op.width / 2) / wallLen; // relative Hälfte
+      final half = (op.width / 2) / wallLen;
       final t0 = (op.position - half).clamp(0.0, 1.0);
       final t1 = (op.position + half).clamp(0.0, 1.0);
 
-      // Wandstück vor der Öffnung
       if (t0 > cursor + 0.001) {
         final a = startM + dirN * (cursor * wallLen);
         final b = startM + dirN * (t0 * wallLen);
         _drawWallSegment(canvas, matrix, a, b, 0, h);
       }
 
-      // Über und unter der Öffnung (falls Fenster)
       final sill = op.sillHeight;
       final top = (sill + op.height).clamp(0.0, h);
 
       if (sill > 0.05) {
-        // Unterer Teil (Brüstung)
         final a = startM + dirN * (t0 * wallLen);
         final b = startM + dirN * (t1 * wallLen);
         _drawWallSegment(canvas, matrix, a, b, 0, sill);
       }
       if (top < h - 0.05) {
-        // Oberer Teil (Sturz)
         final a = startM + dirN * (t0 * wallLen);
         final b = startM + dirN * (t1 * wallLen);
         _drawWallSegment(canvas, matrix, a, b, top, h);
       }
 
-      // Bei Türen optional einen leichten Rahmen andeuten (hier weggelassen)
-
       cursor = t1;
     }
 
-    // Rest der Wand nach der letzten Öffnung
     if (cursor < 0.999) {
       final a = startM + dirN * (cursor * wallLen);
-      final b = endM;
-      _drawWallSegment(canvas, matrix, a, b, 0, h);
+      _drawWallSegment(canvas, matrix, a, endM, 0, h);
     }
   }
 
-  void _drawWallSegment(
-    Canvas canvas,
-    vm.Matrix4 matrix,
-    vm.Vector3 start,
-    vm.Vector3 end,
-    double y0,
-    double y1,
-  ) {
+  void _drawWallSegment(Canvas canvas, vm.Matrix4 matrix, vm.Vector3 start, vm.Vector3 end, double y0, double y1) {
     final p1 = _project(matrix, start + vm.Vector3(0, y0, 0));
     final p2 = _project(matrix, end + vm.Vector3(0, y0, 0));
     final p3 = _project(matrix, end + vm.Vector3(0, y1, 0));
@@ -269,45 +302,23 @@ class _Room3DPainter extends CustomPainter {
       ..lineTo(p4.dx, p4.dy)
       ..close();
 
-    canvas.drawPath(
-      path,
-      Paint()..color = const Color(0xFF546E7A),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFF263238)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.8,
-    );
+    canvas.drawPath(path, Paint()..color = const Color(0xFF546E7A));
+    canvas.drawPath(path, Paint()..color = const Color(0xFF263238)..style = PaintingStyle.stroke..strokeWidth = 1.8);
   }
 
   void _drawAxes(Canvas canvas, vm.Matrix4 matrix) {
     final origin = _project(matrix, vm.Vector3.zero());
-    final xEnd = _project(matrix, vm.Vector3(2, 0, 0));
-    final yEnd = _project(matrix, vm.Vector3(0, 2, 0));
-    final zEnd = _project(matrix, vm.Vector3(0, 0, 2));
-
-    canvas.drawLine(origin, xEnd, Paint()..color = Colors.red..strokeWidth = 2);
-    canvas.drawLine(origin, yEnd, Paint()..color = Colors.green..strokeWidth = 2);
-    canvas.drawLine(origin, zEnd, Paint()..color = Colors.blue..strokeWidth = 2);
+    canvas.drawLine(origin, _project(matrix, vm.Vector3(2, 0, 0)), Paint()..color = Colors.red..strokeWidth = 2);
+    canvas.drawLine(origin, _project(matrix, vm.Vector3(0, 2, 0)), Paint()..color = Colors.green..strokeWidth = 2);
+    canvas.drawLine(origin, _project(matrix, vm.Vector3(0, 0, 2)), Paint()..color = Colors.blue..strokeWidth = 2);
   }
 
   Offset _project(vm.Matrix4 matrix, vm.Vector3 point) {
     final transformed = matrix.transform3(point);
     final perspective = 1.0 / (1.0 + transformed.z * 0.15);
-    return Offset(
-      transformed.x * perspective,
-      -transformed.y * perspective,
-    );
+    return Offset(transformed.x * perspective, -transformed.y * perspective);
   }
 
   @override
-  bool shouldRepaint(covariant _Room3DPainter oldDelegate) {
-    return oldDelegate.rotationY != rotationY ||
-        oldDelegate.rotationX != rotationX ||
-        oldDelegate.zoom != zoom ||
-        oldDelegate.pan != pan ||
-        oldDelegate.walls != walls;
-  }
+  bool shouldRepaint(covariant _Room3DPainter oldDelegate) => true;
 }
