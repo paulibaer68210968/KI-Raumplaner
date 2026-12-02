@@ -38,55 +38,67 @@ Von der ersten Idee bis zur Umsetzung unterstützt dich unser KI-Wohnungsplaner 
 - **Online- & Offline-Modus**
 - **Cross-Platform** (Android zuerst, später iOS/Web)
 
-## Aktueller Stand (MVP / Scaffold)
+## Aktueller Stand (MVP – funktionsfähig!)
 
-Dieses Repository ist der Startpunkt für eine Open-Source-Alternative / Lernprojekt im Stil von Planner 5D.
+### ✅ Fertig
+- **2D-Grundriss-Editor**
+  - Wände per Drag & Drop zeichnen
+  - Grid-Snap (magnetisches Raster)
+  - Pan & Zoom mit zwei Fingern
+  - Rückgängig & Alles löschen
+- **3D-Viewer**
+  - Automatische Extrusion der 2D-Wände in 3D
+  - Interaktive Rotation (ein Finger) und Zoom (zwei Finger)
+  - Bodenfläche + Achsen-Hilfe
+- Schöne Material-3 Home-UI
+- Modelle: `Wall` + `FloorPlan`
 
-### Technologie-Stack (vorgeschlagen)
-- **Flutter** (Cross-Platform, schönes UI, gute Performance)
-- 2D-Zeichnung: CustomPainter / Interactive Viewer / flutter_drawing_board oder eigene Canvas-Logik
-- 3D: `model_viewer_plus`, `flutter_3d_controller` oder WebView + Three.js
-- AR: `ar_flutter_plugin` oder Google ARCore über Platform Channels
-- State Management: Riverpod oder Bloc
-- Lokale Speicherung: Hive / Isar / SQLite
-- KI-Vorschläge: Später Integration mit OpenAI / Gemini / lokalen Modellen (Beschreibung → Layout-Vorschläge)
+### Nächste Schritte
+1. Türen & Fenster in den Wänden
+2. Raum-Erkennung (geschlossene Flächen)
+3. Möbelkatalog + Drag-&-Drop in 2D/3D
+4. Bessere 3D-Engine (z. B. Three.js via WebView oder flutter_gl)
+5. KI-Vorschläge (Layout / Stil)
+6. AR-Modus
+7. Projekte speichern (Hive / JSON)
 
-### Geplante Projektstruktur
+### Technologie-Stack
+- **Flutter** (Cross-Platform)
+- CustomPainter für 2D & einfache 3D-Projektion
+- `vector_math` für 3D-Transformationen
+- Riverpod + Hive (vorbereitet)
+
+### Projektstruktur
 ```
 lib/
   main.dart
-  core/
+  models/
+    wall.dart
+    floor_plan.dart
   features/
-    floorplan/          # 2D Grundriss zeichnen
-    room3d/             # 3D Ansicht & Navigation
-    furniture/          # Katalog & Platzierung
-    ai_suggestions/     # KI-Raumgestaltung
-    ar/                 # Augmented Reality
-    projects/           # Projekte speichern/laden
-    community/          # Galerie (später)
-  shared/
-    widgets/
-    models/
-    services/
-assets/
-  furniture/            # 3D-Modelle (GLB/GLTF)
-  textures/
+    floorplan/
+      floor_plan_editor.dart   ← 2D-Editor
+    room3d/
+      room_3d_viewer.dart      ← 3D-Viewer
 ```
 
-## Nächste Schritte
-1. Flutter-Projekt initialisieren (`flutter create .`)
-2. Einfachen 2D-Grundriss-Editor bauen (Wände, Türen, Fenster ziehen)
-3. 3D-Viewer anbinden (Grundriss → 3D-Wände extrudieren)
-4. Möbel platzieren (Drag & Drop)
-5. Erste KI-Prompts für Layout-Vorschläge
-6. AR-Modus
+## Schnellstart
+
+```bash
+git clone https://github.com/paulibaer68210968/KI-Raumplaner.git
+cd KI-Raumplaner
+flutter pub get
+flutter run
+```
+
+Dann: **„Grundriss zeichnen“** oder **„Neues Projekt“** → Wände ziehen → Button **„In 3D ansehen“**.
 
 ## Mitmachen
 Pull Requests, Issues und Ideen sind willkommen!  
 Ziel: Eine leistungsstarke, kostenlose / Open-Source-Alternative für Raumplanung auf Android (und darüber hinaus).
 
 ## Lizenz
-MIT (vorgeschlagen) – freie Nutzung und Weiterentwicklung.
+MIT – freie Nutzung und Weiterentwicklung.
 
 ---
 
