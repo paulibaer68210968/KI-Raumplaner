@@ -23,25 +23,20 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
   EditorTool currentTool = EditorTool.drawWall;
   List<Room> detectedRooms = [];
 
-  // Drawing wall
   Offset? _drawStart;
   Offset? _drawCurrent;
 
-  // Selection
   PlacedFurniture? _selectedFurniture;
   Opening? _selectedOpening;
   Wall? _selectedOpeningWall;
 
-  // Pending furniture from catalog
   FurnitureItem? _pendingFurniture;
 
-  // Transform
   Offset _offset = Offset.zero;
   double _scale = 1.0;
   Offset _lastFocalPoint = Offset.zero;
   double _lastScale = 1.0;
 
-  // Drag furniture
   Offset? _dragStartWorld;
   Offset? _furnitureStartPos;
 
@@ -58,8 +53,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
   void _updateRooms() {
     detectedRooms = RoomDetector.detect(plan.walls);
   }
-
-  // ---------- Gestures ----------
 
   void _onScaleStart(ScaleStartDetails details) {
     _lastFocalPoint = details.focalPoint;
@@ -141,10 +134,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
     });
   }
 
-  // ---------- Openings ----------
-
   void _tryPlaceOrSelectOpening(Offset world) {
-    // First try select existing
     for (final wall in plan.walls) {
       for (final op in wall.openings) {
         final center = wall.pointAt(op.position);
@@ -159,7 +149,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
         }
       }
     }
-    // Else place new
     _tryPlaceOpening(world);
   }
 
@@ -241,9 +230,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
                 max: 2.5,
                 divisions: 20,
                 label: '${op.width.toStringAsFixed(2)} m',
-                onChanged: (v) {
-                  setState(() => op.width = v);
-                },
+                onChanged: (v) => setState(() => op.width = v),
               ),
               if (op.type == OpeningType.window) ...[
                 Text('Fensterbank-Höhe: ${op.sillHeight.toStringAsFixed(2)} m'),
@@ -253,9 +240,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
                   max: 1.5,
                   divisions: 15,
                   label: '${op.sillHeight.toStringAsFixed(2)} m',
-                  onChanged: (v) {
-                    setState(() => op.sillHeight = v);
-                  },
+                  onChanged: (v) => setState(() => op.sillHeight = v),
                 ),
               ],
               const SizedBox(height: 12),
@@ -289,9 +274,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
           ),
         );
       },
-    ).whenComplete(() {
-      setState(() {});
-    });
+    ).whenComplete(() => setState(() {}));
   }
 
   ({double distance, double t}) _distanceToSegment(Offset p, Offset a, Offset b) {
@@ -303,8 +286,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
     final proj = Offset(a.dx + ab.dx * t, a.dy + ab.dy * t);
     return (distance: (p - proj).distance, t: t);
   }
-
-  // ---------- Furniture ----------
 
   void _openCatalog() {
     showModalBottomSheet(
@@ -341,6 +322,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
       depth: item.depth,
       height: item.height,
       color: item.color,
+      modelAsset: item.modelAsset, // ← GLB-Pfad wird mitgenommen
     );
     setState(() {
       plan.furniture.add(placed);
@@ -356,7 +338,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
     for (final f in plan.furniture) {
       final wPx = f.width * plan.scale;
       final dPx = f.depth * plan.scale;
-      // Simple bounding box hit (ignore rotation for hit-test simplicity)
       final half = Offset(wPx / 2, dPx / 2);
       final local = world - f.position;
       if (local.dx.abs() < half.dx + 10 && local.dy.abs() < half.dy + 10) {
@@ -392,8 +373,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
       _selectedFurniture = null;
     });
   }
-
-  // ---------- Actions ----------
 
   void _clearAll() {
     setState(() {
@@ -464,7 +443,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
       ),
       body: Column(
         children: [
-          // Toolbar
           Container(
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
@@ -492,7 +470,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
             ),
           ),
 
-          // Selected furniture actions
           if (_selectedFurniture != null)
             Container(
               color: Colors.blue.shade50,
@@ -500,21 +477,12 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
               child: Row(
                 children: [
                   Expanded(child: Text(_selectedFurniture!.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-                  IconButton(
-                    icon: const Icon(Icons.rotate_right),
-                    tooltip: 'Drehen',
-                    onPressed: _rotateSelectedFurniture,
-                  ),
-                  IconButton(
-                    icon: const Icon(Icons.delete, color: Colors.red),
-                    tooltip: 'Löschen',
-                    onPressed: _deleteSelectedFurniture,
-                  ),
+                  IconButton(icon: const Icon(Icons.rotate_right), tooltip: 'Drehen', onPressed: _rotateSelectedFurniture),
+                  IconButton(icon: const Icon(Icons.delete, color: Colors.red), tooltip: 'Löschen', onPressed: _deleteSelectedFurniture),
                 ],
               ),
             ),
 
-          // Canvas
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -545,7 +513,6 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
             ),
           ),
 
-          // Hint + rooms
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(10),
@@ -646,7 +613,6 @@ class _FloorPlanPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Grid
     final gridPaint = Paint()..color = Colors.grey.withValues(alpha: 0.25)..strokeWidth = 1;
     final worldTopLeft = (Offset.zero - offset) / scale;
     final worldBottomRight = (Offset(size.width, size.height) - offset) / scale;
@@ -660,7 +626,6 @@ class _FloorPlanPainter extends CustomPainter {
       canvas.drawLine(Offset(worldTopLeft.dx, y) * scale + offset, Offset(worldBottomRight.dx, y) * scale + offset, gridPaint);
     }
 
-    // Rooms
     for (final room in rooms) {
       if (room.polygon.length < 3) continue;
       final path = Path();
@@ -683,7 +648,6 @@ class _FloorPlanPainter extends CustomPainter {
       tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
     }
 
-    // Walls + openings
     final wallPaint = Paint()..color = const Color(0xFF37474F)..strokeWidth = 6 * scale..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
     final wallFill = Paint()..color = const Color(0xFF546E7A);
 
@@ -701,12 +665,10 @@ class _FloorPlanPainter extends CustomPainter {
       }
     }
 
-    // Furniture
     for (final f in furniture) {
       _drawFurniture(canvas, f, scale, offset, f == selectedFurniture);
     }
 
-    // Preview wall
     if (drawStart != null && drawCurrent != null) {
       final p1 = drawStart! * scale + offset;
       final p2 = drawCurrent! * scale + offset;
@@ -726,19 +688,12 @@ class _FloorPlanPainter extends CustomPainter {
     canvas.rotate(f.rotation);
 
     final rect = Rect.fromCenter(center: Offset.zero, width: w, height: d);
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)), Paint()..color = f.color.withValues(alpha: 0.9));
     canvas.drawRRect(
       RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-      Paint()..color = f.color.withValues(alpha: 0.9),
-    );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-      Paint()
-        ..color = selected ? Colors.blue : Colors.black54
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = selected ? 2.5 : 1.2,
+      Paint()..color = selected ? Colors.blue : Colors.black54..style = PaintingStyle.stroke..strokeWidth = selected ? 2.5 : 1.2,
     );
 
-    // Label
     final tp = TextPainter(
       text: TextSpan(text: f.name, style: TextStyle(color: Colors.white, fontSize: 9 * scale.clamp(0.7, 1.2), fontWeight: FontWeight.w600)),
       textDirection: TextDirection.ltr,
