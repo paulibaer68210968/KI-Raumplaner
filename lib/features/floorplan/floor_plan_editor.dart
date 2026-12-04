@@ -1,10 +1,13 @@
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import '../../models/wall.dart';
+
 import '../../models/floor_plan.dart';
+import '../../models/furniture.dart';
 import '../../models/opening.dart';
 import '../../models/room.dart';
-import '../../models/furniture.dart';
+import '../../models/wall.dart';
+import '../../services/project_storage.dart';
 import '../../services/room_detector.dart';
 import '../room3d/room_3d_viewer.dart';
 import 'furniture_catalog_sheet.dart';
@@ -12,14 +15,23 @@ import 'furniture_catalog_sheet.dart';
 enum EditorTool { drawWall, door, window, furniture, select, pan }
 
 class FloorPlanEditor extends StatefulWidget {
-  const FloorPlanEditor({super.key});
+  final FloorPlan? initialPlan;
+  final String? projectId;
+
+  const FloorPlanEditor({
+    super.key,
+    this.initialPlan,
+    this.projectId,
+  });
 
   @override
   State<FloorPlanEditor> createState() => _FloorPlanEditorState();
 }
 
 class _FloorPlanEditorState extends State<FloorPlanEditor> {
-  FloorPlan plan = FloorPlan(name: 'Mein Grundriss');
+  late FloorPlan plan;
+  String? _projectId;
+
   EditorTool currentTool = EditorTool.drawWall;
   List<Room> detectedRooms = [];
 
@@ -40,7 +52,16 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
   Offset? _dragStartWorld;
   Offset? _furnitureStartPos;
 
+  /// Raster: 10 px = 20 cm bei plan.scale = 50 (1 m = 50 px) → 1 Rasterzelle = 40 cm
   static const double gridSize = 20.0;
+
+  @override
+  void initState() {
+    super.initState();
+    plan = widget.initialPlan ?? FloorPlan(name: 'Mein Grundriss');
+    _projectId = widget.projectId;
+    _updateRooms();
+  }
 
   Offset _snap(Offset point) {
     final dx = (point.dx / gridSize).round() * gridSize;
@@ -52,6 +73,49 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
 
   void _updateRooms() {
     detectedRooms = RoomDetector.detect(plan.walls);
+  }
+
+  /// Wandlänge in cm (plan.scale = Pixel pro Meter).
+  int _wallLengthCm(Wall wall) {
+    final meters = wall.length / plan.scale;
+    return (meters * 100).round();
+  }
+
+  Future<void> _saveProject({bool showSnack = true}) async {
+    final nameController = TextEditingController(text: plan.name);
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Projekt speichern'),
+        content: TextField(
+          controller: nameController,
+          decoration: const InputDecoration(
+            labelText: 'Name',
+            border: OutlineInputBorder(),
+          ),
+          autofocus: true,
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Speichern')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    plan.name = nameController.text.trim().isEmpty ? 'Mein Grundriss' : nameController.text.trim();
+    await ProjectStorage.save(plan, id: _projectId);
+    // ID nach erstem Speichern merken
+    if (_projectId == null) {
+      final list = ProjectStorage.listProjects();
+      if (list.isNotEmpty) _projectId = list.first.id;
+    }
+    if (mounted && showSnack) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('„${plan.name}“ gespeichert')),
+      );
+      setState(() {});
+    }
   }
 
   void _onScaleStart(ScaleStartDetails details) {
@@ -121,7 +185,11 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
         _drawCurrent != null) {
       if ((_drawCurrent! - _drawStart!).distance > 10) {
         setState(() {
-          plan.walls.add(Wall(start: _drawStart!, end: _drawCurrent!));
+          plan.walls.add(Wall(
+            start: _drawStart!,
+            end: _drawCurrent!,
+            thickness: 0.2, // 20 cm Standardwand
+          ));
           _updateRooms();
         });
       }
@@ -198,7 +266,8 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
     final wallLenPx = closestWall.length;
     final widthPx = opening.width * plan.scale;
     final halfRel = (widthPx / 2) / wallLenPx;
-    opening.position = opening.position.clamp(halfRel + 0.02, 1.0 - halfRel - 0.02);
+    opening.position =
+        opening.position.clamp(halfRel + 0.02, 1.0 - halfRel - 0.02);
 
     setState(() {
       closestWall!.openings.add(opening);
@@ -212,66 +281,79 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
     showModalBottomSheet(
       context: context,
       builder: (ctx) {
-        return Padding(
-          padding: const EdgeInsets.all(20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                op.type == OpeningType.door ? 'Tür bearbeiten' : 'Fenster bearbeiten',
-                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 16),
-              Text('Breite: ${op.width.toStringAsFixed(2)} m'),
-              Slider(
-                value: op.width,
-                min: 0.5,
-                max: 2.5,
-                divisions: 20,
-                label: '${op.width.toStringAsFixed(2)} m',
-                onChanged: (v) => setState(() => op.width = v),
-              ),
-              if (op.type == OpeningType.window) ...[
-                Text('Fensterbank-Höhe: ${op.sillHeight.toStringAsFixed(2)} m'),
-                Slider(
-                  value: op.sillHeight,
-                  min: 0.0,
-                  max: 1.5,
-                  divisions: 15,
-                  label: '${op.sillHeight.toStringAsFixed(2)} m',
-                  onChanged: (v) => setState(() => op.sillHeight = v),
-                ),
-              ],
-              const SizedBox(height: 12),
-              Row(
+        return StatefulBuilder(
+          builder: (ctx, setModal) {
+            return Padding(
+              padding: const EdgeInsets.all(20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      icon: const Icon(Icons.delete, color: Colors.red),
-                      label: const Text('Löschen', style: TextStyle(color: Colors.red)),
-                      onPressed: () {
-                        setState(() {
-                          _selectedOpeningWall!.openings.remove(op);
-                          _selectedOpening = null;
-                          _selectedOpeningWall = null;
-                        });
-                        Navigator.pop(ctx);
+                  Text(
+                    op.type == OpeningType.door
+                        ? 'Tür bearbeiten'
+                        : 'Fenster bearbeiten',
+                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 16),
+                  Text('Breite: ${(op.width * 100).round()} cm'),
+                  Slider(
+                    value: op.width,
+                    min: 0.5,
+                    max: 2.5,
+                    divisions: 40,
+                    label: '${(op.width * 100).round()} cm',
+                    onChanged: (v) {
+                      setModal(() => op.width = v);
+                      setState(() {});
+                    },
+                  ),
+                  if (op.type == OpeningType.window) ...[
+                    Text('Fensterbank: ${(op.sillHeight * 100).round()} cm'),
+                    Slider(
+                      value: op.sillHeight,
+                      min: 0.0,
+                      max: 1.5,
+                      divisions: 30,
+                      label: '${(op.sillHeight * 100).round()} cm',
+                      onChanged: (v) {
+                        setModal(() => op.sillHeight = v);
+                        setState(() {});
                       },
                     ),
+                  ],
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          icon: const Icon(Icons.delete, color: Colors.red),
+                          label: const Text('Löschen',
+                              style: TextStyle(color: Colors.red)),
+                          onPressed: () {
+                            setState(() {
+                              _selectedOpeningWall!.openings.remove(op);
+                              _selectedOpening = null;
+                              _selectedOpeningWall = null;
+                            });
+                            Navigator.pop(ctx);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: FilledButton(
+                          onPressed: () => Navigator.pop(ctx),
+                          child: const Text('Fertig'),
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: FilledButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Fertig'),
-                    ),
-                  ),
+                  const SizedBox(height: 12),
                 ],
               ),
-              const SizedBox(height: 12),
-            ],
-          ),
+            );
+          },
         );
       },
     ).whenComplete(() => setState(() {}));
@@ -303,7 +385,10 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
             _selectedFurniture = null;
           });
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('${item.name} ausgewählt – tippe in den Raum zum Platzieren')),
+            SnackBar(
+              content: Text(
+                  '${item.name} – tippe in den Raum (${(item.width * 100).round()}×${(item.depth * 100).round()} cm)'),
+            ),
           );
         },
       ),
@@ -322,7 +407,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
       depth: item.depth,
       height: item.height,
       color: item.color,
-      modelAsset: item.modelAsset, // ← GLB-Pfad wird mitgenommen
+      modelAsset: item.modelAsset,
     );
     setState(() {
       plan.furniture.add(placed);
@@ -361,9 +446,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
 
   void _rotateSelectedFurniture() {
     if (_selectedFurniture == null) return;
-    setState(() {
-      _selectedFurniture!.rotation += math.pi / 2;
-    });
+    setState(() => _selectedFurniture!.rotation += math.pi / 2);
   }
 
   void _deleteSelectedFurniture() {
@@ -404,17 +487,17 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
   String get _hintText {
     switch (currentTool) {
       case EditorTool.drawWall:
-        return 'Tippe und ziehe für eine Wand. Zwei Finger = Zoom/Pan.';
+        return 'Wand ziehen · Maße in cm · Dicke 20 cm · Zwei Finger = Zoom';
       case EditorTool.door:
-        return 'Tippe auf Wand = Tür setzen. Tippe auf bestehende Tür = bearbeiten.';
+        return 'Tippe auf Wand = Tür. Bestehende Tür antippen = bearbeiten (cm).';
       case EditorTool.window:
-        return 'Tippe auf Wand = Fenster setzen. Tippe auf bestehendes = bearbeiten.';
+        return 'Tippe auf Wand = Fenster. Bestehendes antippen = bearbeiten (cm).';
       case EditorTool.furniture:
         return _pendingFurniture != null
-            ? 'Tippe in den Raum, um ${_pendingFurniture!.name} zu platzieren.'
-            : 'Möbel aus dem Katalog wählen oder vorhandenes antippen.';
+            ? 'Tippe in den Raum: ${_pendingFurniture!.name}'
+            : 'Möbel aus dem Katalog wählen.';
       case EditorTool.select:
-        return 'Möbel oder Öffnung antippen zum Auswählen / Bearbeiten.';
+        return 'Möbel oder Öffnung antippen.';
       case EditorTool.pan:
         return 'Zwei Finger zum Zoomen und Verschieben.';
     }
@@ -428,17 +511,30 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
         actions: [
           if (detectedRooms.isNotEmpty)
             Padding(
-              padding: const EdgeInsets.only(right: 6),
+              padding: const EdgeInsets.only(right: 4),
               child: Center(
                 child: Text(
                   '${detectedRooms.length} Raum${detectedRooms.length == 1 ? '' : 'e'}',
-                  style: const TextStyle(fontWeight: FontWeight.w600),
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
                 ),
               ),
             ),
+          IconButton(
+            icon: const Icon(Icons.save_outlined),
+            onPressed: () => _saveProject(),
+            tooltip: 'Speichern',
+          ),
           IconButton(icon: const Icon(Icons.undo), onPressed: _undo, tooltip: 'Rückgängig'),
-          IconButton(icon: const Icon(Icons.delete_outline), onPressed: _clearAll, tooltip: 'Alles löschen'),
-          IconButton(icon: const Icon(Icons.view_in_ar), onPressed: _open3D, tooltip: 'In 3D ansehen'),
+          IconButton(
+            icon: const Icon(Icons.delete_outline),
+            onPressed: _clearAll,
+            tooltip: 'Alles löschen',
+          ),
+          IconButton(
+            icon: const Icon(Icons.view_in_ar),
+            onPressed: _open3D,
+            tooltip: 'In 3D ansehen',
+          ),
         ],
       ),
       body: Column(
@@ -450,39 +546,76 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
               scrollDirection: Axis.horizontal,
               child: Row(
                 children: [
-                  _ToolButton(icon: Icons.edit, label: 'Wand', selected: currentTool == EditorTool.drawWall,
-                      onTap: () => setState(() => currentTool = EditorTool.drawWall)),
-                  _ToolButton(icon: Icons.door_front_door, label: 'Tür', selected: currentTool == EditorTool.door,
-                      onTap: () => setState(() => currentTool = EditorTool.door)),
-                  _ToolButton(icon: Icons.window, label: 'Fenster', selected: currentTool == EditorTool.window,
-                      onTap: () => setState(() => currentTool = EditorTool.window)),
-                  _ToolButton(icon: Icons.chair, label: 'Möbel', selected: currentTool == EditorTool.furniture,
-                      onTap: () {
-                    setState(() => currentTool = EditorTool.furniture);
-                    _openCatalog();
-                  }),
-                  _ToolButton(icon: Icons.near_me, label: 'Auswahl', selected: currentTool == EditorTool.select,
-                      onTap: () => setState(() => currentTool = EditorTool.select)),
-                  _ToolButton(icon: Icons.pan_tool_alt, label: 'Pan', selected: currentTool == EditorTool.pan,
-                      onTap: () => setState(() => currentTool = EditorTool.pan)),
+                  _ToolButton(
+                    icon: Icons.edit,
+                    label: 'Wand',
+                    selected: currentTool == EditorTool.drawWall,
+                    onTap: () => setState(() => currentTool = EditorTool.drawWall),
+                  ),
+                  _ToolButton(
+                    icon: Icons.door_front_door,
+                    label: 'Tür',
+                    selected: currentTool == EditorTool.door,
+                    onTap: () => setState(() => currentTool = EditorTool.door),
+                  ),
+                  _ToolButton(
+                    icon: Icons.window,
+                    label: 'Fenster',
+                    selected: currentTool == EditorTool.window,
+                    onTap: () => setState(() => currentTool = EditorTool.window),
+                  ),
+                  _ToolButton(
+                    icon: Icons.chair,
+                    label: 'Möbel',
+                    selected: currentTool == EditorTool.furniture,
+                    onTap: () {
+                      setState(() => currentTool = EditorTool.furniture);
+                      _openCatalog();
+                    },
+                  ),
+                  _ToolButton(
+                    icon: Icons.near_me,
+                    label: 'Auswahl',
+                    selected: currentTool == EditorTool.select,
+                    onTap: () => setState(() => currentTool = EditorTool.select),
+                  ),
+                  _ToolButton(
+                    icon: Icons.pan_tool_alt,
+                    label: 'Pan',
+                    selected: currentTool == EditorTool.pan,
+                    onTap: () => setState(() => currentTool = EditorTool.pan),
+                  ),
                 ],
               ),
             ),
           ),
-
           if (_selectedFurniture != null)
             Container(
               color: Colors.blue.shade50,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
               child: Row(
                 children: [
-                  Expanded(child: Text(_selectedFurniture!.name, style: const TextStyle(fontWeight: FontWeight.w600))),
-                  IconButton(icon: const Icon(Icons.rotate_right), tooltip: 'Drehen', onPressed: _rotateSelectedFurniture),
-                  IconButton(icon: const Icon(Icons.delete, color: Colors.red), tooltip: 'Löschen', onPressed: _deleteSelectedFurniture),
+                  Expanded(
+                    child: Text(
+                      '${_selectedFurniture!.name} · '
+                      '${(_selectedFurniture!.width * 100).round()}×'
+                      '${(_selectedFurniture!.depth * 100).round()} cm',
+                      style: const TextStyle(fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.rotate_right),
+                    tooltip: 'Drehen',
+                    onPressed: _rotateSelectedFurniture,
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.delete, color: Colors.red),
+                    tooltip: 'Löschen',
+                    onPressed: _deleteSelectedFurniture,
+                  ),
                 ],
               ),
             ),
-
           Expanded(
             child: LayoutBuilder(
               builder: (context, constraints) {
@@ -491,7 +624,7 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
                   onScaleUpdate: _onScaleUpdate,
                   onScaleEnd: _onScaleEnd,
                   child: Container(
-                    color: const Color(0xFFF5F5F5),
+                    color: const Color(0xFFF0F2F5),
                     child: CustomPaint(
                       painter: _FloorPlanPainter(
                         walls: plan.walls,
@@ -512,14 +645,20 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
               },
             ),
           ),
-
           Container(
             width: double.infinity,
             padding: const EdgeInsets.all(10),
-            color: Theme.of(context).colorScheme.primaryContainer.withValues(alpha: 0.3),
+            color: Theme.of(context)
+                .colorScheme
+                .primaryContainer
+                .withValues(alpha: 0.3),
             child: Column(
               children: [
-                Text(_hintText, textAlign: TextAlign.center, style: Theme.of(context).textTheme.bodySmall),
+                Text(
+                  _hintText,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
                 if (detectedRooms.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   Wrap(
@@ -529,11 +668,24 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
                     children: detectedRooms.map((r) {
                       final area = r.areaInSquareMeters(plan.scale);
                       return Chip(
-                        label: Text('${r.name}: ${area.toStringAsFixed(1)} m²'),
+                        label: Text(
+                            '${r.name}: ${area.toStringAsFixed(1)} m²'),
                         visualDensity: VisualDensity.compact,
-                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        materialTapTargetSize:
+                            MaterialTapTargetSize.shrinkWrap,
                       );
                     }).toList(),
+                  ),
+                ],
+                // Live-Maß während des Zeichnens
+                if (_drawStart != null && _drawCurrent != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    'Wand: ${((_drawCurrent! - _drawStart!).distance / plan.scale * 100).round()} cm',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      fontSize: 14,
+                    ),
                   ),
                 ],
               ],
@@ -547,7 +699,11 @@ class _FloorPlanEditorState extends State<FloorPlanEditor> {
               icon: const Icon(Icons.chair),
               label: const Text('Katalog'),
             )
-          : null,
+          : FloatingActionButton(
+              onPressed: () => _saveProject(),
+              tooltip: 'Speichern',
+              child: const Icon(Icons.save),
+            ),
     );
   }
 }
@@ -558,25 +714,41 @@ class _ToolButton extends StatelessWidget {
   final bool selected;
   final VoidCallback onTap;
 
-  const _ToolButton({required this.icon, required this.label, required this.selected, required this.onTap});
+  const _ToolButton({
+    required this.icon,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 2),
       child: Material(
-        color: selected ? Theme.of(context).colorScheme.primary : Colors.transparent,
+        color: selected
+            ? Theme.of(context).colorScheme.primary
+            : Colors.transparent,
         borderRadius: BorderRadius.circular(8),
         child: InkWell(
           onTap: onTap,
           borderRadius: BorderRadius.circular(8),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-            child: Row(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
-                Icon(icon, size: 17, color: selected ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.onSurface),
-                const SizedBox(width: 3),
-                Text(label, style: TextStyle(fontSize: 12, color: selected ? Theme.of(context).colorScheme.onPrimary : Theme.of(context).colorScheme.onSurface, fontWeight: selected ? FontWeight.w600 : FontWeight.normal)),
+                Icon(icon,
+                    size: 20,
+                    color: selected ? Colors.white : Colors.black87),
+                const SizedBox(height: 2),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: selected ? Colors.white : Colors.black87,
+                  ),
+                ),
               ],
             ),
           ),
@@ -585,6 +757,10 @@ class _ToolButton extends StatelessWidget {
     );
   }
 }
+
+// ---------------------------------------------------------------------------
+// Painter: echte dicke Wände + cm-Beschriftung
+// ---------------------------------------------------------------------------
 
 class _FloorPlanPainter extends CustomPainter {
   final List<Wall> walls;
@@ -611,144 +787,279 @@ class _FloorPlanPainter extends CustomPainter {
     required this.planScale,
   });
 
+  Offset _toScreen(Offset world) => world * scale + offset;
+
   @override
   void paint(Canvas canvas, Size size) {
-    final gridPaint = Paint()..color = Colors.grey.withValues(alpha: 0.25)..strokeWidth = 1;
+    // Raster
+    final gridPaint = Paint()
+      ..color = Colors.grey.withValues(alpha: 0.22)
+      ..strokeWidth = 1;
     final worldTopLeft = (Offset.zero - offset) / scale;
     final worldBottomRight = (Offset(size.width, size.height) - offset) / scale;
     final startX = (worldTopLeft.dx / gridSize).floor() * gridSize;
     final startY = (worldTopLeft.dy / gridSize).floor() * gridSize;
 
     for (double x = startX; x < worldBottomRight.dx; x += gridSize) {
-      canvas.drawLine(Offset(x, worldTopLeft.dy) * scale + offset, Offset(x, worldBottomRight.dy) * scale + offset, gridPaint);
+      canvas.drawLine(
+        _toScreen(Offset(x, worldTopLeft.dy)),
+        _toScreen(Offset(x, worldBottomRight.dy)),
+        gridPaint,
+      );
     }
     for (double y = startY; y < worldBottomRight.dy; y += gridSize) {
-      canvas.drawLine(Offset(worldTopLeft.dx, y) * scale + offset, Offset(worldBottomRight.dx, y) * scale + offset, gridPaint);
+      canvas.drawLine(
+        _toScreen(Offset(worldTopLeft.dx, y)),
+        _toScreen(Offset(worldBottomRight.dx, y)),
+        gridPaint,
+      );
     }
 
+    // Räume (Fläche)
     for (final room in rooms) {
       if (room.polygon.length < 3) continue;
       final path = Path();
-      final first = room.polygon.first * scale + offset;
+      final first = _toScreen(room.polygon.first);
       path.moveTo(first.dx, first.dy);
       for (int i = 1; i < room.polygon.length; i++) {
-        final p = room.polygon[i] * scale + offset;
+        final p = _toScreen(room.polygon[i]);
         path.lineTo(p.dx, p.dy);
       }
       path.close();
       canvas.drawPath(path, Paint()..color = room.color);
 
-      final center = room.centroid * scale + offset;
+      final center = _toScreen(room.centroid);
       final area = room.areaInSquareMeters(planScale);
       final tp = TextPainter(
-        text: TextSpan(text: '${room.name}\n${area.toStringAsFixed(1)} m²', style: const TextStyle(color: Colors.black87, fontSize: 11, fontWeight: FontWeight.w600, height: 1.2)),
+        text: TextSpan(
+          text: '${room.name}\n${area.toStringAsFixed(1)} m²',
+          style: const TextStyle(
+            color: Colors.black87,
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+          ),
+        ),
         textAlign: TextAlign.center,
         textDirection: TextDirection.ltr,
       )..layout();
       tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
     }
 
-    final wallPaint = Paint()..color = const Color(0xFF37474F)..strokeWidth = 6 * scale..strokeCap = StrokeCap.round..style = PaintingStyle.stroke;
-    final wallFill = Paint()..color = const Color(0xFF546E7A);
-
+    // Wände als dicke Polygone
     for (final wall in walls) {
-      if (wall.openings.isEmpty) {
-        canvas.drawLine(wall.start * scale + offset, wall.end * scale + offset, wallPaint);
-      } else {
-        _drawWallWithOpenings(canvas, wall, scale, offset, wallPaint);
-      }
-      canvas.drawCircle(wall.start * scale + offset, 4 * scale, wallFill);
-      canvas.drawCircle(wall.end * scale + offset, 4 * scale, wallFill);
+      _drawThickWall(canvas, wall);
+    }
 
-      for (final opening in wall.openings) {
-        _drawOpeningSymbol(canvas, wall, opening, scale, offset);
+    // Öffnungs-Symbole
+    for (final wall in walls) {
+      for (final op in wall.openings) {
+        _drawOpeningSymbol(canvas, wall, op);
       }
     }
 
+    // Wandlängen in cm
+    for (final wall in walls) {
+      _drawWallLengthLabel(canvas, wall);
+    }
+
+    // Möbel
     for (final f in furniture) {
-      _drawFurniture(canvas, f, scale, offset, f == selectedFurniture);
+      _drawFurniture(canvas, f, f == selectedFurniture);
     }
 
+    // Aktuell gezeichnete Wand (Vorschau)
     if (drawStart != null && drawCurrent != null) {
-      final p1 = drawStart! * scale + offset;
-      final p2 = drawCurrent! * scale + offset;
-      canvas.drawLine(p1, p2, Paint()..color = Colors.blueAccent..strokeWidth = 5 * scale..strokeCap = StrokeCap.round);
-      canvas.drawCircle(p1, 5 * scale, Paint()..color = Colors.blue);
-      canvas.drawCircle(p2, 5 * scale, Paint()..color = Colors.blue);
+      final preview = Wall(start: drawStart!, end: drawCurrent!, thickness: 0.2);
+      _drawThickWall(canvas, preview, previewColor: const Color(0xFF2E7D32));
+      _drawWallLengthLabel(canvas, preview, highlight: true);
     }
   }
 
-  void _drawFurniture(Canvas canvas, PlacedFurniture f, double scale, Offset offset, bool selected) {
-    final center = f.position * scale + offset;
+  /// Echte Wand: gefülltes Rechteck entlang der Mittellinie mit thickness.
+  void _drawThickWall(Canvas canvas, Wall wall, {Color? previewColor}) {
+    final thicknessPx = wall.thickness * planScale; // z.B. 0.2 m * 50 = 10 px
+    final half = thicknessPx / 2;
+    final dir = wall.direction;
+    if (dir == Offset.zero) return;
+    final normal = Offset(-dir.dy, dir.dx);
+
+    // Öffnungen → Segmente zeichnen
+    final segments = <({double t0, double t1})>[];
+    if (wall.openings.isEmpty) {
+      segments.add((t0: 0.0, t1: 1.0));
+    } else {
+      final sorted = List<Opening>.from(wall.openings)
+        ..sort((a, b) => a.position.compareTo(b.position));
+      double cursor = 0.0;
+      final wallLen = wall.length;
+      for (final op in sorted) {
+        final halfRel = (op.width * planScale / 2) / wallLen;
+        final t0 = (op.position - halfRel).clamp(0.0, 1.0);
+        final t1 = (op.position + halfRel).clamp(0.0, 1.0);
+        if (t0 > cursor + 0.001) {
+          segments.add((t0: cursor, t1: t0));
+        }
+        cursor = t1;
+      }
+      if (cursor < 0.999) {
+        segments.add((t0: cursor, t1: 1.0));
+      }
+    }
+
+    final fill = Paint()
+      ..color = previewColor ?? const Color(0xFF455A64)
+      ..style = PaintingStyle.fill;
+    final stroke = Paint()
+      ..color = previewColor != null
+          ? previewColor.withValues(alpha: 0.9)
+          : const Color(0xFF263238)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.2;
+
+    for (final seg in segments) {
+      final a = wall.pointAt(seg.t0);
+      final b = wall.pointAt(seg.t1);
+      final p1 = _toScreen(a + normal * half);
+      final p2 = _toScreen(b + normal * half);
+      final p3 = _toScreen(b - normal * half);
+      final p4 = _toScreen(a - normal * half);
+
+      final path = Path()
+        ..moveTo(p1.dx, p1.dy)
+        ..lineTo(p2.dx, p2.dy)
+        ..lineTo(p3.dx, p3.dy)
+        ..lineTo(p4.dx, p4.dy)
+        ..close();
+
+      canvas.drawPath(path, fill);
+      canvas.drawPath(path, stroke);
+    }
+  }
+
+  void _drawWallLengthLabel(Canvas canvas, Wall wall, {bool highlight = false}) {
+    final meters = wall.length / planScale;
+    final cm = (meters * 100).round();
+    if (cm < 5) return;
+
+    final mid = _toScreen(wall.pointAt(0.5));
+    final dir = wall.direction;
+    final angle = math.atan2(dir.dy, dir.dx);
+
+    // Label leicht neben die Wand legen
+    final normal = Offset(-dir.dy, dir.dx);
+    final labelPos = mid + normal * (12 * scale.clamp(0.8, 1.5));
+
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '$cm cm',
+        style: TextStyle(
+          color: highlight ? const Color(0xFF1B5E20) : const Color(0xFF37474F),
+          fontSize: (11 * scale).clamp(10.0, 16.0),
+          fontWeight: FontWeight.w700,
+          backgroundColor: Colors.white.withValues(alpha: 0.85),
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+
+    canvas.save();
+    canvas.translate(labelPos.dx, labelPos.dy);
+    // Text lesbar halten (nicht auf dem Kopf)
+    var rot = angle;
+    if (rot > math.pi / 2 || rot < -math.pi / 2) {
+      rot += math.pi;
+    }
+    canvas.rotate(rot);
+    tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
+    canvas.restore();
+  }
+
+  void _drawOpeningSymbol(Canvas canvas, Wall wall, Opening opening) {
+    final center = _toScreen(wall.pointAt(opening.position));
+    final dir = wall.direction;
+    final normal = Offset(-dir.dy, dir.dx);
+    final isDoor = opening.type == OpeningType.door;
+    final color = isDoor ? Colors.brown.shade700 : Colors.lightBlue.shade700;
+
+    final halfW = (opening.width * planScale / 2) * scale;
+    final halfH = math.max(4.0, wall.thickness * planScale * scale * 0.6);
+
+    final path = Path()
+      ..moveTo((center + dir * halfW + normal * halfH).dx,
+          (center + dir * halfW + normal * halfH).dy)
+      ..lineTo((center - dir * halfW + normal * halfH).dx,
+          (center - dir * halfW + normal * halfH).dy)
+      ..lineTo((center - dir * halfW - normal * halfH).dx,
+          (center - dir * halfW - normal * halfH).dy)
+      ..lineTo((center + dir * halfW - normal * halfH).dx,
+          (center + dir * halfW - normal * halfH).dy)
+      ..close();
+
+    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.95));
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2,
+    );
+
+    // Breite in cm am Symbol
+    final cm = (opening.width * 100).round();
+    final tp = TextPainter(
+      text: TextSpan(
+        text: '${isDoor ? 'T' : 'F'} $cm',
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: (9 * scale).clamp(8.0, 13.0),
+          fontWeight: FontWeight.bold,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  void _drawFurniture(Canvas canvas, PlacedFurniture f, bool selected) {
     final w = f.width * planScale * scale;
     final d = f.depth * planScale * scale;
+    final center = _toScreen(f.position);
 
     canvas.save();
     canvas.translate(center.dx, center.dy);
     canvas.rotate(f.rotation);
 
     final rect = Rect.fromCenter(center: Offset.zero, width: w, height: d);
-    canvas.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(4)), Paint()..color = f.color.withValues(alpha: 0.9));
+    final rrect = RRect.fromRectAndRadius(rect, const Radius.circular(3));
+
     canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, const Radius.circular(4)),
-      Paint()..color = selected ? Colors.blue : Colors.black54..style = PaintingStyle.stroke..strokeWidth = selected ? 2.5 : 1.2,
+      rrect,
+      Paint()..color = f.color.withValues(alpha: selected ? 1.0 : 0.88),
+    );
+    canvas.drawRRect(
+      rrect,
+      Paint()
+        ..color = selected ? Colors.blueAccent : Colors.black54
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = selected ? 2.2 : 1.0,
     );
 
     final tp = TextPainter(
-      text: TextSpan(text: f.name, style: TextStyle(color: Colors.white, fontSize: 9 * scale.clamp(0.7, 1.2), fontWeight: FontWeight.w600)),
+      text: TextSpan(
+        text: f.name,
+        style: TextStyle(
+          color: Colors.white,
+          fontSize: (10 * scale).clamp(8.0, 13.0),
+          fontWeight: FontWeight.w600,
+        ),
+      ),
       textDirection: TextDirection.ltr,
       maxLines: 1,
     )..layout(maxWidth: w - 4);
     tp.paint(canvas, Offset(-tp.width / 2, -tp.height / 2));
 
     canvas.restore();
-  }
-
-  void _drawWallWithOpenings(Canvas canvas, Wall wall, double scale, Offset offset, Paint paint) {
-    final sorted = List<Opening>.from(wall.openings)..sort((a, b) => a.position.compareTo(b.position));
-    final wallLen = wall.length;
-    double cursor = 0.0;
-
-    for (final op in sorted) {
-      final halfRel = (op.width * planScale / 2) / wallLen;
-      final startT = (op.position - halfRel).clamp(0.0, 1.0);
-      final endT = (op.position + halfRel).clamp(0.0, 1.0);
-
-      if (startT > cursor) {
-        canvas.drawLine(wall.pointAt(cursor) * scale + offset, wall.pointAt(startT) * scale + offset, paint);
-      }
-      cursor = endT;
-    }
-    if (cursor < 1.0) {
-      canvas.drawLine(wall.pointAt(cursor) * scale + offset, wall.pointAt(1.0) * scale + offset, paint);
-    }
-  }
-
-  void _drawOpeningSymbol(Canvas canvas, Wall wall, Opening opening, double scale, Offset offset) {
-    final center = wall.pointAt(opening.position) * scale + offset;
-    final dir = wall.direction;
-    final normal = Offset(-dir.dy, dir.dx);
-    final isDoor = opening.type == OpeningType.door;
-    final color = isDoor ? Colors.brown.shade600 : Colors.lightBlue.shade600;
-
-    final halfW = 7.0 * scale;
-    final halfH = 3.5 * scale;
-    final path = Path()
-      ..moveTo((center + dir * halfW + normal * halfH).dx, (center + dir * halfW + normal * halfH).dy)
-      ..lineTo((center - dir * halfW + normal * halfH).dx, (center - dir * halfW + normal * halfH).dy)
-      ..lineTo((center - dir * halfW - normal * halfH).dx, (center - dir * halfW - normal * halfH).dy)
-      ..lineTo((center + dir * halfW - normal * halfH).dx, (center + dir * halfW - normal * halfH).dy)
-      ..close();
-
-    canvas.drawPath(path, Paint()..color = color.withValues(alpha: 0.9));
-    canvas.drawPath(path, Paint()..color = color..style = PaintingStyle.stroke..strokeWidth = 1.2);
-
-    final icon = isDoor ? 'T' : 'F';
-    final tp = TextPainter(
-      text: TextSpan(text: icon, style: TextStyle(color: Colors.white, fontSize: 9 * scale.clamp(0.8, 1.3), fontWeight: FontWeight.bold)),
-      textDirection: TextDirection.ltr,
-    )..layout();
-    tp.paint(canvas, center - Offset(tp.width / 2, tp.height / 2));
   }
 
   @override
