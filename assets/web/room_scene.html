@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>KI-Raumplaner 3D</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #e8eef2; }
+    #c { width: 100%; height: 100%; display: block; }
+    #hud {
+      position: absolute; left: 0; right: 0; bottom: 0;
+      padding: 10px 12px; text-align: center;
+      font: 12px/1.4 system-ui, sans-serif; color: #333;
+      background: rgba(255,255,255,0.85);
+      pointer-events: none;
+    }
+    #err {
+      position: absolute; top: 12px; left: 12px; right: 12px;
+      padding: 10px; border-radius: 8px;
+      background: #ffebee; color: #b71c1c; font: 13px system-ui, sans-serif;
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div id="hud">Ein Finger = Drehen · Pinch = Zoomen · Szene startet in der Raummitte</div>
+  <div id="err"></div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+    const canvas = document.getElementById('c');
+    const errEl = document.getElementById('err');
+
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xe8eef2);
+
+    const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 200);
+    camera.position.set(6, 5, 8);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.08;
+    controls.target.set(0, 0.8, 0);
+    controls.maxPolarAngle = Math.PI * 0.49;
+    controls.minDistance = 1.5;
+    controls.maxDistance = 40;
+
+    // Licht
+    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
+    const dir = new THREE.DirectionalLight(0xffffff, 0.85);
+    dir.position.set(5, 12, 7);
+    scene.add(dir);
+    const fill = new THREE.DirectionalLight(0xb0c4de, 0.35);
+    fill.position.set(-6, 4, -4);
+    scene.add(fill);
+
+    const root = new THREE.Group();
+    scene.add(root);
+
+    const loader = new GLTFLoader();
+    const textureCache = new Map();
+
+    function showError(msg) {
+      errEl.style.display = 'block';
+      errEl.textContent = msg;
+    }
+
+    function clearScene() {
+      while (root.children.length) {
+        const o = root.children.pop();
+        o.traverse?.(c => {
+          if (c.geometry) c.geometry.dispose();
+          if (c.material) {
+            if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
+            else c.material.dispose();
+          }
+        });
+      }
+    }
+
+    function wallMesh(ax, az, bx, bz, y0, y1, color) {
+      const dx = bx - ax, dz = bz - az;
+      const len = Math.hypot(dx, dz) || 0.01;
+      const h = Math.max(0.05, y1 - y0);
+      const geo = new THREE.BoxGeometry(len, h, 0.12);
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set((ax + bx) / 2, y0 + h / 2, (az + bz) / 2);
+      mesh.rotation.y = -Math.atan2(dz, dx);
+      return mesh;
+    }
+
+    function drawFloor(minX, maxX, minZ, maxZ) {
+      const w = Math.max(0.5, maxX - minX);
+      const d = Math.max(0.5, maxZ - minZ);
+      const geo = new THREE.PlaneGeometry(w, d);
+      const mat = new THREE.MeshStandardMaterial({
+        color: 0xb0bec5, roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.set((minX + maxX) / 2, 0.01, (minZ + maxZ) / 2);
+      root.add(mesh);
+
+      const grid = new THREE.GridHelper(Math.max(w, d) + 2, Math.ceil(Math.max(w, d) + 2), 0x90a4ae, 0xcfd8dc);
+      grid.position.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+      root.add(grid);
+    }
+
+    function drawWalls(walls, cx, cz) {
+      for (const w of walls) {
+        const ax = w.ax - cx, az = w.az - cz;
+        const bx = w.bx - cx, bz = w.bz - cz;
+        const h = w.height || 2.5;
+        const openings = w.openings || [];
+
+        if (!openings.length) {
+          root.add(wallMesh(ax, az, bx, bz, 0, h, 0x546e7a));
+          continue;
+        }
+
+        const dx = bx - ax, dz = bz - az;
+        const len = Math.hypot(dx, dz) || 1;
+        const sorted = [...openings].sort((a, b) => a.position - b.position);
+        let cursor = 0;
+
+        for (const op of sorted) {
+          const half = (op.width / 2) / len;
+          const t0 = Math.max(0, Math.min(1, op.position - half));
+          const t1 = Math.max(0, Math.min(1, op.position + half));
+
+          if (t0 > cursor + 0.001) {
+            root.add(wallMesh(
+              ax + dx * cursor, az + dz * cursor,
+              ax + dx * t0, az + dz * t0,
+              0, h, 0x546e7a
+            ));
+          }
+
+          const sill = op.sillHeight || 0;
+          const top = Math.min(h, sill + (op.height || 1.4));
+          if (sill > 0.05) {
+            root.add(wallMesh(
+              ax + dx * t0, az + dz * t0,
+              ax + dx * t1, az + dz * t1,
+              0, sill, 0x546e7a
+            ));
+          }
+          if (top < h - 0.05) {
+            root.add(wallMesh(
+              ax + dx * t0, az + dz * t0,
+              ax + dx * t1, az + dz * t1,
+              top, h, 0x546e7a
+            ));
+          }
+          cursor = t1;
+        }
+
+        if (cursor < 0.999) {
+          root.add(wallMesh(
+            ax + dx * cursor, az + dz * cursor,
+            bx, bz, 0, h, 0x546e7a
+          ));
+        }
+      }
+    }
+
+    function placeholderBox(f) {
+      const geo = new THREE.BoxGeometry(f.width || 1, f.height || 0.8, f.depth || 0.8);
+      const color = f.color != null ? f.color : 0x8d6e63;
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(0, (f.height || 0.8) / 2, 0);
+      return mesh;
+    }
+
+    function loadFurniture(items, cx, cz) {
+      const tasks = items.map(f => new Promise(resolve => {
+        const group = new THREE.Group();
+        group.position.set((f.x || 0) - cx, 0, (f.z || 0) - cz);
+        group.rotation.y = f.rotation || 0;
+
+        if (!f.model) {
+          group.add(placeholderBox(f));
+          root.add(group);
+          resolve();
+          return;
+        }
+
+        loader.load(
+          f.model,
+          (gltf) => {
+            const model = gltf.scene;
+            // Auf Boden setzen und grob auf Katalogmaße skalieren
+            const box = new THREE.Box3().setFromObject(model);
+            const size = new THREE.Vector3();
+            box.getSize(size);
+            const targetW = f.width || size.x || 1;
+            const targetD = f.depth || size.z || 1;
+            const sx = size.x > 1e-4 ? targetW / size.x : 1;
+            const sz = size.z > 1e-4 ? targetD / size.z : 1;
+            const s = Math.min(sx, sz);
+            model.scale.setScalar(s);
+            box.setFromObject(model);
+            model.position.y = -box.min.y;
+            group.add(model);
+            root.add(group);
+            resolve();
+          },
+          undefined,
+          () => {
+            group.add(placeholderBox(f));
+            root.add(group);
+            resolve();
+          }
+        );
+      }));
+      return Promise.all(tasks);
+    }
+
+    function fitCamera(cx, cz, roomSize) {
+      const dist = Math.max(4, roomSize * 1.15);
+      camera.position.set(dist * 0.75, dist * 0.55, dist * 0.9);
+      controls.target.set(0, 0.9, 0);
+      controls.update();
+    }
+
+    /**
+     * Erwartetes JSON von Flutter:
+     * {
+     *   center: {x, z},
+     *   roomSize: number,
+     *   walls: [{ax,az,bx,bz,height, openings:[{position,width,height,sillHeight}]}],
+     *   furniture: [{x,z,rotation,width,depth,height,color,model}]
+     * }
+     */
+    window.loadScene = async function(jsonStr) {
+      try {
+        clearScene();
+        const data = typeof jsonStr === 'string' ? JSON.parse(jsonStr) : jsonStr;
+        const cx = data.center?.x ?? 0;
+        const cz = data.center?.z ?? 0;
+        const roomSize = data.roomSize || 8;
+
+        // Boden-Bounds
+        let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        for (const w of (data.walls || [])) {
+          minX = Math.min(minX, w.ax - cx, w.bx - cx);
+          maxX = Math.max(maxX, w.ax - cx, w.bx - cx);
+          minZ = Math.min(minZ, w.az - cz, w.bz - cz);
+          maxZ = Math.max(maxZ, w.az - cz, w.bz - cz);
+        }
+        if (!isFinite(minX)) { minX = -3; maxX = 3; minZ = -3; maxZ = 3; }
+        drawFloor(minX - 0.5, maxX + 0.5, minZ - 0.5, maxZ + 0.5);
+        drawWalls(data.walls || [], cx, cz);
+        await loadFurniture(data.furniture || [], cx, cz);
+        fitCamera(cx, cz, roomSize);
+        errEl.style.display = 'none';
+      } catch (e) {
+        showError('Szene konnte nicht geladen werden: ' + (e.message || e));
+      }
+    };
+
+    window.resetView = function() {
+      controls.target.set(0, 0.9, 0);
+      camera.position.set(6, 5, 8);
+      controls.update();
+    };
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // Signal an Flutter: bereit
+    if (window.Room3DChannel) {
+      window.Room3DChannel.postMessage('ready');
+    }
+  </script>
+</body>
+</html>
