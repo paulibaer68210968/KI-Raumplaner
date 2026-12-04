@@ -7,7 +7,6 @@ import '../models/floor_plan.dart';
 /// Lokales Speichern/Laden von Grundriss-Projekten (Hive, JSON).
 class ProjectStorage {
   static const _boxName = 'projects';
-  static const _metaKey = '__meta__';
 
   static Box<String>? _box;
 
@@ -28,7 +27,6 @@ class ProjectStorage {
   static List<ProjectMeta> listProjects() {
     final result = <ProjectMeta>[];
     for (final key in box.keys) {
-      if (key == _metaKey) continue;
       final raw = box.get(key);
       if (raw == null) continue;
       try {
@@ -41,20 +39,20 @@ class ProjectStorage {
           wallCount: (map['walls'] as List?)?.length ?? 0,
           furnitureCount: (map['furniture'] as List?)?.length ?? 0,
         ));
-      } catch (_) {
-        // defekter Eintrag überspringen
-      }
+      } catch (_) {}
     }
     result.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return result;
   }
 
-  static Future<void> save(FloorPlan plan, {String? id}) async {
+  /// Speichert und gibt die Projekt-ID zurück.
+  static Future<String> save(FloorPlan plan, {String? id}) async {
     final projectId = id ?? 'p_${DateTime.now().millisecondsSinceEpoch}';
     final data = plan.toJson();
     data['updatedAt'] = DateTime.now().toIso8601String();
     data['id'] = projectId;
     await box.put(projectId, jsonEncode(data));
+    return projectId;
   }
 
   static FloorPlan? load(String id) {
