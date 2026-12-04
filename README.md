@@ -7,20 +7,17 @@ Intelligenter Raumplaner (ähnlich Planner 5D) – Open Source, Flutter, Android
 ### ✅ Fertig
 - **2D-Grundriss-Editor**: Wände, Türen, Fenster, Raum-Erkennung
 - **Möbel platzieren**: Katalog + verschieben / drehen / löschen
-- **3D-Viewer**: Wände mit Öffnungen + Möbel-Boxen
-- **Vorbereitung für echte GLB-Modelle** (Kenney Furniture Kit)
+- **3D Multi-GLB-Szene** (Three.js im WebView):
+  - Alle platzierten Kenney-Modelle gleichzeitig
+  - Wände mit Türen/Fenstern
+  - Kamera startet in der **Raummitte**
+  - Orbit-Steuerung (drehen / zoomen)
+  - Fallback-Ansicht mit Boxen, falls WebView scheitert
+- **140 Kenney-GLBs** (CC0) unter `assets/furniture/kenney/`
 
-### Open-Source 3D-Modelle (GLB)
+### Open-Source 3D-Modelle
 
-Siehe ausführlich: **[ASSETS.md](ASSETS.md)**
-
-**Empfohlen: Kenney Furniture Kit (140 Modelle, CC0)**
-- https://kenney.nl/assets/furniture-kit
-- Fertiges GLB-Pack: https://eclair-assets.itch.io/furniture-kit-glb-pack-140-free-cc0-3d-models
-
-Nach dem Download die `.glb`-Dateien nach `assets/furniture/kenney/` legen und in `pubspec.yaml` freischalten.
-
-Der Katalog ist bereits mit `modelAsset`-Pfaden vorbereitet. `model_viewer_plus` ist im `pubspec.yaml` eingetragen.
+Siehe **[ASSETS.md](ASSETS.md)** – Kenney Furniture Kit (CC0).
 
 ## Schnellstart
 ```bash
@@ -29,6 +26,9 @@ cd KI-Raumplaner
 flutter pub get
 flutter run
 ```
+
+1. Raum in 2D zeichnen, Möbel platzieren  
+2. „In 3D ansehen“ → Multi-GLB-Szene, zentriert auf den Raum  
 
 ## Lizenz
 MIT
