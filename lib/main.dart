@@ -1,7 +1,11 @@
 import 'package:flutter/material.dart';
-import 'features/floorplan/floor_plan_editor.dart';
 
-void main() {
+import 'features/floorplan/floor_plan_editor.dart';
+import 'services/project_storage.dart';
+
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await ProjectStorage.init();
   runApp(const KiRaumplanerApp());
 }
 
@@ -15,7 +19,7 @@ class KiRaumplanerApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF2E7D32), // Grün wie Planner-Feeling
+          seedColor: const Color(0xFF2E7D32),
           brightness: Brightness.light,
         ),
         useMaterial3: true,
@@ -29,8 +33,72 @@ class KiRaumplanerApp extends StatelessWidget {
   }
 }
 
-class HomeScreen extends StatelessWidget {
+class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
+
+  @override
+  State<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends State<HomeScreen> {
+  List<ProjectMeta> _projects = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _reload();
+  }
+
+  void _reload() {
+    setState(() => _projects = ProjectStorage.listProjects());
+  }
+
+  Future<void> _openNew() async {
+    await Navigator.of(context).push(
+      MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
+    );
+    _reload();
+  }
+
+  Future<void> _openProject(ProjectMeta meta) async {
+    final plan = ProjectStorage.load(meta.id);
+    if (plan == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Projekt konnte nicht geladen werden')),
+      );
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute(
+        builder: (_) => FloorPlanEditor(
+          initialPlan: plan,
+          projectId: meta.id,
+        ),
+      ),
+    );
+    _reload();
+  }
+
+  Future<void> _deleteProject(ProjectMeta meta) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Projekt löschen?'),
+        content: Text('„${meta.name}“ wirklich löschen?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Abbrechen')),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Löschen'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) {
+      await ProjectStorage.delete(meta.id);
+      _reload();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -42,7 +110,7 @@ class HomeScreen extends StatelessWidget {
             icon: const Icon(Icons.lightbulb_outline),
             onPressed: () {
               ScaffoldMessenger.of(context).showSnackBar(
-                const SnackBar(content: Text('KI-Vorschläge kommen in einem späteren Update...')),
+                const SnackBar(content: Text('KI-Vorschläge kommen in einem späteren Update…')),
               );
             },
             tooltip: 'KI-Vorschläge',
@@ -50,7 +118,7 @@ class HomeScreen extends StatelessWidget {
         ],
       ),
       body: Padding(
-        padding: const EdgeInsets.all(16.0),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -59,121 +127,82 @@ class HomeScreen extends StatelessWidget {
               style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold),
               textAlign: TextAlign.center,
             ),
+            const SizedBox(height: 4),
+            const Text(
+              'Grundriss zeichnen • echte Wände • Maße in cm • speichern',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _openNew,
+              icon: const Icon(Icons.add),
+              label: const Text('Neues Projekt'),
+              style: FilledButton.styleFrom(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+              ),
+            ),
+            const SizedBox(height: 20),
+            Row(
+              children: [
+                Text(
+                  'Gespeicherte Projekte',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                      ),
+                ),
+                const Spacer(),
+                Text(
+                  '${_projects.length}',
+                  style: TextStyle(color: Colors.grey[600]),
+                ),
+              ],
+            ),
             const SizedBox(height: 8),
-            const Text(
-              'Grundriss zeichnen • Zimmer einrichten • Mit KI gestalten',
-              textAlign: TextAlign.center,
-              style: TextStyle(color: Colors.grey),
-            ),
-            const SizedBox(height: 32),
-            _FeatureCard(
-              icon: Icons.edit_road,
-              title: 'Grundriss zeichnen',
-              subtitle: '2D-Plan erstellen und in 3D umwandeln',
-              onTap: () {
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            _FeatureCard(
-              icon: Icons.chair,
-              title: 'Zimmer einrichten',
-              subtitle: 'Möbel platzieren & Stile wählen',
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Möbelkatalog kommt bald...')),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            _FeatureCard(
-              icon: Icons.view_in_ar,
-              title: '3D & AR Ansicht',
-              subtitle: 'Realistisch visualisieren und in Originalgröße sehen',
-              onTap: () {
-                // Gehe zuerst in den Editor, dort gibt es den 3D-Button
-                Navigator.of(context).push(
-                  MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
-                );
-              },
-            ),
-            const SizedBox(height: 12),
-            _FeatureCard(
-              icon: Icons.auto_awesome,
-              title: 'KI-Raumgestaltung',
-              subtitle: 'Automatische Vorschläge für Layout, Farben & Stil',
-              onTap: () {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('KI-Features kommen bald...')),
-                );
-              },
-            ),
-            const Spacer(),
-            const Text(
-              'Open Source • Android first • Community willkommen',
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: Colors.grey),
+            Expanded(
+              child: _projects.isEmpty
+                  ? Center(
+                      child: Text(
+                        'Noch keine Projekte.\nTippe auf „Neues Projekt“.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.grey[600]),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: _projects.length,
+                      separatorBuilder: (_, __) => const SizedBox(height: 8),
+                      itemBuilder: (context, i) {
+                        final p = _projects[i];
+                        final date =
+                            '${p.updatedAt.day.toString().padLeft(2, '0')}.'
+                            '${p.updatedAt.month.toString().padLeft(2, '0')}.'
+                            '${p.updatedAt.year} '
+                            '${p.updatedAt.hour.toString().padLeft(2, '0')}:'
+                            '${p.updatedAt.minute.toString().padLeft(2, '0')}';
+                        return Card(
+                          child: ListTile(
+                            leading: CircleAvatar(
+                              backgroundColor: Theme.of(context)
+                                  .colorScheme
+                                  .primaryContainer,
+                              child: const Icon(Icons.home_work_outlined),
+                            ),
+                            title: Text(p.name),
+                            subtitle: Text(
+                              '$date · ${p.wallCount} Wände · ${p.furnitureCount} Möbel',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, color: Colors.red),
+                              onPressed: () => _deleteProject(p),
+                            ),
+                            onTap: () => _openProject(p),
+                          ),
+                        );
+                      },
+                    ),
             ),
           ],
-        ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () {
-          Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const FloorPlanEditor()),
-          );
-        },
-        icon: const Icon(Icons.add),
-        label: const Text('Neues Projekt'),
-      ),
-    );
-  }
-}
-
-class _FeatureCard extends StatelessWidget {
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-
-  const _FeatureCard({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 2,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.all(16.0),
-          child: Row(
-            children: [
-              CircleAvatar(
-                backgroundColor: Theme.of(context).colorScheme.primaryContainer,
-                child: Icon(icon, color: Theme.of(context).colorScheme.onPrimaryContainer),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 16)),
-                    const SizedBox(height: 4),
-                    Text(subtitle, style: TextStyle(color: Colors.grey[600], fontSize: 13)),
-                  ],
-                ),
-              ),
-              const Icon(Icons.chevron_right),
-            ],
-          ),
         ),
       ),
     );
