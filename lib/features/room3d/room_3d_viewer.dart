@@ -11,7 +11,7 @@ import '../../models/furniture.dart';
 import '../../models/opening.dart';
 import '../../models/wall.dart';
 
-/// 3D-Ansicht mit echter Multi-GLB-Szene (Three.js) + Fallback-CustomPainter.
+/// 3D-Modellierung: dicke Wände, Bodenplatte, Öffnungen, GLB-Möbel.
 class Room3DViewer extends StatefulWidget {
   final FloorPlan plan;
 
@@ -22,15 +22,14 @@ class Room3DViewer extends StatefulWidget {
 }
 
 class _Room3DViewerState extends State<Room3DViewer> {
-  /// true = Three.js Multi-GLB-Szene, false = einfacher CustomPainter
   bool _useWebScene = true;
   bool _webReady = false;
   bool _webFailed = false;
+  bool _showCeiling = false;
   String? _status;
 
   late final WebViewController _webController;
 
-  // Fallback-Painter-State
   double _rotationY = 0.55;
   double _rotationX = 0.55;
   double _zoom = 1.0;
@@ -90,14 +89,14 @@ class _Room3DViewerState extends State<Room3DViewer> {
   void _initWebView() {
     _webController = WebViewController()
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
-      ..setBackgroundColor(const Color(0xFFE8EEF2))
+      ..setBackgroundColor(const Color(0xFFDFE6EC))
       ..addJavaScriptChannel(
         'Room3DChannel',
         onMessageReceived: (msg) {
           if (msg.message == 'ready') {
             setState(() {
               _webReady = true;
-              _status = 'Szene wird geladen…';
+              _status = '3D-Modell wird gebaut…';
             });
             _pushSceneToWeb();
           }
@@ -106,7 +105,6 @@ class _Room3DViewerState extends State<Room3DViewer> {
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageFinished: (_) {
-            // Falls Channel schon vorher feuerte
             Future.delayed(const Duration(milliseconds: 400), () {
               if (mounted && !_webFailed) _pushSceneToWeb();
             });
@@ -129,7 +127,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
       final html = await rootBundle.loadString('assets/web/room_scene.html');
       await _webController.loadHtmlString(
         html,
-        baseUrl: 'https://unpkg.com/', // erlaubt Three.js-CDN + relative GLB-Pfade später
+        baseUrl: 'https://unpkg.com/',
       );
     } catch (e) {
       setState(() {
@@ -140,7 +138,6 @@ class _Room3DViewerState extends State<Room3DViewer> {
     }
   }
 
-  /// Baut JSON für die Three.js-Szene und übergibt es an loadScene().
   Future<void> _pushSceneToWeb() async {
     final scale = widget.plan.scale;
     final cx = _roomCenter.x;
@@ -153,6 +150,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
         'bx': w.end.dx / scale,
         'bz': w.end.dy / scale,
         'height': w.height,
+        'thickness': w.thickness, // echte Wandstärke in Metern (z.B. 0.2 = 20 cm)
         'openings': w.openings
             .map((o) => {
                   'position': o.position,
@@ -168,7 +166,6 @@ class _Room3DViewerState extends State<Room3DViewer> {
     for (final f in widget.plan.furniture) {
       String? modelUrl;
       if (f.modelAsset != null && f.modelAsset!.isNotEmpty) {
-        // Versuche Asset als Base64-Data-URL zu liefern (zuverlässig im WebView)
         modelUrl = await _assetToDataUrl(f.modelAsset!);
       }
       furnitureJson.add({
@@ -186,12 +183,12 @@ class _Room3DViewerState extends State<Room3DViewer> {
     final payload = {
       'center': {'x': cx, 'z': cz},
       'roomSize': _roomSize,
+      'showCeiling': _showCeiling,
       'walls': wallsJson,
       'furniture': furnitureJson,
     };
 
     final jsonStr = jsonEncode(payload);
-    // Als JS-String escapen
     final escaped = jsonStr
         .replaceAll(r'\', r'\\')
         .replaceAll("'", r"\'")
@@ -199,19 +196,12 @@ class _Room3DViewerState extends State<Room3DViewer> {
 
     try {
       await _webController.runJavaScript("loadScene('$escaped');");
-      if (mounted) {
-        setState(() => _status = null);
-      }
+      if (mounted) setState(() => _status = null);
     } catch (e) {
-      if (mounted) {
-        setState(() {
-          _status = 'Szene-Update fehlgeschlagen';
-        });
-      }
+      if (mounted) setState(() => _status = 'Szene-Update fehlgeschlagen');
     }
   }
 
-  /// Lädt ein Flutter-Asset und gibt eine data: URL zurück (oder null).
   Future<String?> _assetToDataUrl(String assetPath) async {
     try {
       final data = await rootBundle.load(assetPath);
@@ -219,7 +209,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
       final b64 = base64Encode(bytes);
       return 'data:model/gltf-binary;base64,$b64';
     } catch (_) {
-      return null; // Asset fehlt → Placeholder-Box in Three.js
+      return null;
     }
   }
 
@@ -234,6 +224,11 @@ class _Room3DViewerState extends State<Room3DViewer> {
         _rotationX = 0.55;
       });
     }
+  }
+
+  void _toggleCeiling() {
+    setState(() => _showCeiling = !_showCeiling);
+    if (_useWebScene && !_webFailed) _pushSceneToWeb();
   }
 
   void _onScaleStart(ScaleStartDetails d) {
@@ -262,24 +257,30 @@ class _Room3DViewerState extends State<Room3DViewer> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('3D Ansicht'),
+        title: const Text('3D-Modell'),
         actions: [
-          // Umschalter Web-Szene / Fallback
+          IconButton(
+            icon: Icon(_showCeiling ? Icons.roofing : Icons.roofing_outlined),
+            tooltip: _showCeiling ? 'Decke aus' : 'Decke an',
+            onPressed: _toggleCeiling,
+          ),
           IconButton(
             icon: Icon(_useWebScene ? Icons.view_in_ar : Icons.view_in_ar_outlined),
-            tooltip: _useWebScene ? 'Einfache Ansicht' : 'Multi-GLB-Szene',
+            tooltip: _useWebScene ? 'Einfache Ansicht' : '3D-Modell',
             onPressed: () {
               setState(() {
-                _useWebScene = !_useWebScene && !_webFailed;
-                if (!_useWebScene) _useWebScene = false;
-                else if (!_webFailed) _useWebScene = true;
+                if (_webFailed) {
+                  _useWebScene = false;
+                } else {
+                  _useWebScene = !_useWebScene;
+                }
               });
               if (_useWebScene) _pushSceneToWeb();
             },
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
-            tooltip: 'Ansicht zurücksetzen (Raummitte)',
+            tooltip: 'Ansicht zurücksetzen',
             onPressed: _resetView,
           ),
         ],
@@ -309,7 +310,7 @@ class _Room3DViewerState extends State<Room3DViewer> {
                     onScaleStart: _onScaleStart,
                     onScaleUpdate: _onScaleUpdate,
                     child: Container(
-                      color: const Color(0xFFE8EEF2),
+                      color: const Color(0xFFDFE6EC),
                       child: CustomPaint(
                         painter: _Room3DPainter(
                           walls: widget.plan.walls,
@@ -331,10 +332,9 @@ class _Room3DViewerState extends State<Room3DViewer> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Text(
               _useWebScene && !_webFailed
-                  ? 'Multi-GLB-Szene · $glbCount Modelle · Raummitte\n'
-                      'Ein Finger = Drehen · Pinch = Zoomen'
-                  : 'Fallback-Ansicht (Boxen) · Raummitte\n'
-                      'Ein Finger = Drehen · Zwei Finger = Zoomen',
+                  ? '3D-Modell · dicke Wände (${(widget.plan.walls.isNotEmpty ? widget.plan.walls.first.thickness * 100 : 20).round()} cm) · $glbCount GLB\n'
+                      'Ein Finger = Drehen · Pinch = Zoomen · Decke umschaltbar'
+                  : 'Fallback · Raummitte · Ein Finger = Drehen · Zwei Finger = Zoomen',
               textAlign: TextAlign.center,
               style: const TextStyle(fontSize: 12),
             ),
@@ -344,10 +344,6 @@ class _Room3DViewerState extends State<Room3DViewer> {
     );
   }
 }
-
-// ---------------------------------------------------------------------------
-// Fallback CustomPainter (Wände + Box-Möbel, zentriert)
-// ---------------------------------------------------------------------------
 
 class _Room3DPainter extends CustomPainter {
   final List<Wall> walls;
@@ -479,13 +475,6 @@ class _Room3DPainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()..color = const Color(0xFFB0BEC5).withValues(alpha: 0.45),
-    );
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = const Color(0xFF78909C)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.5,
     );
   }
 
