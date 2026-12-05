@@ -6,13 +6,13 @@
   <title>KI-Raumplaner 3D</title>
   <style>
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #e8eef2; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #dfe6ec; }
     #c { width: 100%; height: 100%; display: block; }
     #hud {
       position: absolute; left: 0; right: 0; bottom: 0;
       padding: 10px 12px; text-align: center;
       font: 12px/1.4 system-ui, sans-serif; color: #333;
-      background: rgba(255,255,255,0.85);
+      background: rgba(255,255,255,0.9);
       pointer-events: none;
     }
     #err {
@@ -25,7 +25,7 @@
 </head>
 <body>
   <canvas id="c"></canvas>
-  <div id="hud">Ein Finger = Drehen · Pinch = Zoomen · Szene startet in der Raummitte</div>
+  <div id="hud">3D-Modell · Ein Finger = Drehen · Pinch = Zoomen · Raummitte</div>
   <div id="err"></div>
 
   <script type="importmap">
@@ -44,13 +44,16 @@
     const canvas = document.getElementById('c');
     const errEl = document.getElementById('err');
 
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xe8eef2);
+    scene.background = new THREE.Color(0xdfe6ec);
+    scene.fog = new THREE.Fog(0xdfe6ec, 25, 60);
 
     const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.05, 200);
     camera.position.set(6, 5, 8);
@@ -58,25 +61,53 @@
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.08;
-    controls.target.set(0, 0.8, 0);
-    controls.maxPolarAngle = Math.PI * 0.49;
-    controls.minDistance = 1.5;
-    controls.maxDistance = 40;
+    controls.target.set(0, 1.0, 0);
+    controls.maxPolarAngle = Math.PI * 0.495;
+    controls.minDistance = 1.2;
+    controls.maxDistance = 45;
 
-    // Licht
-    scene.add(new THREE.AmbientLight(0xffffff, 0.65));
-    const dir = new THREE.DirectionalLight(0xffffff, 0.85);
-    dir.position.set(5, 12, 7);
-    scene.add(dir);
-    const fill = new THREE.DirectionalLight(0xb0c4de, 0.35);
-    fill.position.set(-6, 4, -4);
+    // Beleuchtung für Architekturmodell
+    scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+    const hemi = new THREE.HemisphereLight(0xf0f5ff, 0xb0a090, 0.35);
+    scene.add(hemi);
+
+    const sun = new THREE.DirectionalLight(0xfff5e6, 0.95);
+    sun.position.set(8, 14, 6);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    sun.shadow.camera.near = 0.5;
+    sun.shadow.camera.far = 40;
+    sun.shadow.camera.left = -15;
+    sun.shadow.camera.right = 15;
+    sun.shadow.camera.top = 15;
+    sun.shadow.camera.bottom = -15;
+    scene.add(sun);
+
+    const fill = new THREE.DirectionalLight(0xb0c4de, 0.3);
+    fill.position.set(-7, 5, -5);
     scene.add(fill);
 
     const root = new THREE.Group();
     scene.add(root);
 
     const loader = new GLTFLoader();
-    const textureCache = new Map();
+
+    // Materialien
+    const matWall = new THREE.MeshStandardMaterial({
+      color: 0xeceff1, roughness: 0.92, metalness: 0.02,
+    });
+    const matWallEdge = new THREE.MeshStandardMaterial({
+      color: 0xcfd8dc, roughness: 0.88, metalness: 0.02,
+    });
+    const matFloor = new THREE.MeshStandardMaterial({
+      color: 0xd7ccc8, roughness: 0.75, metalness: 0.05,
+    });
+    const matCeiling = new THREE.MeshStandardMaterial({
+      color: 0xfafafa, roughness: 0.95, metalness: 0.0, side: THREE.DoubleSide,
+    });
+    const matOpening = new THREE.MeshStandardMaterial({
+      color: 0x5d4037, roughness: 0.7, metalness: 0.05,
+    });
 
     function showError(msg) {
       errEl.style.display = 'block';
@@ -89,51 +120,79 @@
         o.traverse?.(c => {
           if (c.geometry) c.geometry.dispose();
           if (c.material) {
-            if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
-            else c.material.dispose();
+            if (Array.isArray(c.material)) c.material.forEach(m => m.dispose?.());
+            else c.material.dispose?.();
           }
         });
       }
     }
 
-    function wallMesh(ax, az, bx, bz, y0, y1, color) {
+    /**
+     * Echte 3D-Wand als Box mit thickness (Meter).
+     * y0..y1 = Höhenbereich (für Öffnungs-Segmente).
+     */
+    function wallSegment(ax, az, bx, bz, y0, y1, thickness, material) {
       const dx = bx - ax, dz = bz - az;
       const len = Math.hypot(dx, dz) || 0.01;
-      const h = Math.max(0.05, y1 - y0);
-      const geo = new THREE.BoxGeometry(len, h, 0.12);
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.85 });
-      const mesh = new THREE.Mesh(geo, mat);
+      const h = Math.max(0.02, y1 - y0);
+      const t = Math.max(0.05, thickness || 0.2);
+      const geo = new THREE.BoxGeometry(len, h, t);
+      const mesh = new THREE.Mesh(geo, material || matWall);
       mesh.position.set((ax + bx) / 2, y0 + h / 2, (az + bz) / 2);
       mesh.rotation.y = -Math.atan2(dz, dx);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       return mesh;
     }
 
-    function drawFloor(minX, maxX, minZ, maxZ) {
+    /** Bodenplatte mit leichter Dicke */
+    function drawFloorSlab(minX, maxX, minZ, maxZ) {
       const w = Math.max(0.5, maxX - minX);
       const d = Math.max(0.5, maxZ - minZ);
-      const geo = new THREE.PlaneGeometry(w, d);
-      const mat = new THREE.MeshStandardMaterial({
-        color: 0xb0bec5, roughness: 0.9, transparent: true, opacity: 0.55, side: THREE.DoubleSide
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set((minX + maxX) / 2, 0.01, (minZ + maxZ) / 2);
+      const slabH = 0.08;
+      const geo = new THREE.BoxGeometry(w, slabH, d);
+      const mesh = new THREE.Mesh(geo, matFloor);
+      mesh.position.set((minX + maxX) / 2, -slabH / 2, (minZ + maxZ) / 2);
+      mesh.receiveShadow = true;
+      mesh.castShadow = true;
       root.add(mesh);
 
-      const grid = new THREE.GridHelper(Math.max(w, d) + 2, Math.ceil(Math.max(w, d) + 2), 0x90a4ae, 0xcfd8dc);
-      grid.position.set((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+      // feines Raster auf dem Boden
+      const grid = new THREE.GridHelper(
+        Math.max(w, d) + 1,
+        Math.max(4, Math.ceil(Math.max(w, d))),
+        0xa1887f,
+        0xd7ccc8
+      );
+      grid.position.set((minX + maxX) / 2, 0.002, (minZ + maxZ) / 2);
       root.add(grid);
     }
 
+    /** Optionale Deckenplatte */
+    function drawCeiling(minX, maxX, minZ, maxZ, height) {
+      const w = Math.max(0.5, maxX - minX);
+      const d = Math.max(0.5, maxZ - minZ);
+      const geo = new THREE.PlaneGeometry(w, d);
+      const mesh = new THREE.Mesh(geo, matCeiling);
+      mesh.rotation.x = Math.PI / 2;
+      mesh.position.set((minX + maxX) / 2, height - 0.02, (minZ + maxZ) / 2);
+      root.add(mesh);
+    }
+
+    /**
+     * Wände mit Dicke und Öffnungen (Tür/Fenster) modellieren.
+     * openings: { position 0..1, width m, height m, sillHeight m }
+     */
     function drawWalls(walls, cx, cz) {
       for (const w of walls) {
         const ax = w.ax - cx, az = w.az - cz;
         const bx = w.bx - cx, bz = w.bz - cz;
-        const h = w.height || 2.5;
+        const h = w.height || 2.7;
+        const thickness = w.thickness || 0.2;
         const openings = w.openings || [];
 
         if (!openings.length) {
-          root.add(wallMesh(ax, az, bx, bz, 0, h, 0x546e7a));
+          root.add(wallSegment(ax, az, bx, bz, 0, h, thickness, matWall));
           continue;
         }
 
@@ -147,37 +206,53 @@
           const t0 = Math.max(0, Math.min(1, op.position - half));
           const t1 = Math.max(0, Math.min(1, op.position + half));
 
-          if (t0 > cursor + 0.001) {
-            root.add(wallMesh(
+          // Wand links der Öffnung
+          if (t0 > cursor + 0.0005) {
+            root.add(wallSegment(
               ax + dx * cursor, az + dz * cursor,
               ax + dx * t0, az + dz * t0,
-              0, h, 0x546e7a
+              0, h, thickness, matWall
             ));
           }
 
           const sill = op.sillHeight || 0;
-          const top = Math.min(h, sill + (op.height || 1.4));
-          if (sill > 0.05) {
-            root.add(wallMesh(
+          const top = Math.min(h, sill + (op.height || 2.1));
+
+          // Brüstung / Fensterbank-Bereich
+          if (sill > 0.04) {
+            root.add(wallSegment(
               ax + dx * t0, az + dz * t0,
               ax + dx * t1, az + dz * t1,
-              0, sill, 0x546e7a
+              0, sill, thickness, matWall
             ));
           }
-          if (top < h - 0.05) {
-            root.add(wallMesh(
+          // Sturz über der Öffnung
+          if (top < h - 0.04) {
+            root.add(wallSegment(
               ax + dx * t0, az + dz * t0,
               ax + dx * t1, az + dz * t1,
-              top, h, 0x546e7a
+              top, h, thickness, matWall
             ));
           }
+
+          // Einfacher Rahmen an der Öffnung (optische Kante)
+          const frameT = Math.min(0.06, thickness * 0.4);
+          const midX0 = ax + dx * t0, midZ0 = az + dz * t0;
+          const midX1 = ax + dx * t1, midZ1 = az + dz * t1;
+          // unterer Rahmen (bei Türen oft 0)
+          if (sill > 0.02) {
+            root.add(wallSegment(midX0, midZ0, midX1, midZ1, sill - 0.03, sill, thickness + 0.02, matOpening));
+          }
+          // oberer Rahmen
+          root.add(wallSegment(midX0, midZ0, midX1, midZ1, top, Math.min(h, top + 0.04), thickness + 0.02, matOpening));
+
           cursor = t1;
         }
 
-        if (cursor < 0.999) {
-          root.add(wallMesh(
+        if (cursor < 0.9995) {
+          root.add(wallSegment(
             ax + dx * cursor, az + dz * cursor,
-            bx, bz, 0, h, 0x546e7a
+            bx, bz, 0, h, thickness, matWall
           ));
         }
       }
@@ -186,9 +261,11 @@
     function placeholderBox(f) {
       const geo = new THREE.BoxGeometry(f.width || 1, f.height || 0.8, f.depth || 0.8);
       const color = f.color != null ? f.color : 0x8d6e63;
-      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.7 });
+      const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.65 });
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(0, (f.height || 0.8) / 2, 0);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
       return mesh;
     }
 
@@ -209,7 +286,6 @@
           f.model,
           (gltf) => {
             const model = gltf.scene;
-            // Auf Boden setzen und grob auf Katalogmaße skalieren
             const box = new THREE.Box3().setFromObject(model);
             const size = new THREE.Vector3();
             box.getSize(size);
@@ -221,6 +297,12 @@
             model.scale.setScalar(s);
             box.setFromObject(model);
             model.position.y = -box.min.y;
+            model.traverse(c => {
+              if (c.isMesh) {
+                c.castShadow = true;
+                c.receiveShadow = true;
+              }
+            });
             group.add(model);
             root.add(group);
             resolve();
@@ -236,21 +318,19 @@
       return Promise.all(tasks);
     }
 
-    function fitCamera(cx, cz, roomSize) {
-      const dist = Math.max(4, roomSize * 1.15);
-      camera.position.set(dist * 0.75, dist * 0.55, dist * 0.9);
-      controls.target.set(0, 0.9, 0);
+    function fitCamera(roomSize) {
+      const dist = Math.max(4, roomSize * 1.2);
+      camera.position.set(dist * 0.8, dist * 0.55, dist * 0.95);
+      controls.target.set(0, 1.0, 0);
       controls.update();
     }
 
     /**
-     * Erwartetes JSON von Flutter:
-     * {
-     *   center: {x, z},
-     *   roomSize: number,
-     *   walls: [{ax,az,bx,bz,height, openings:[{position,width,height,sillHeight}]}],
-     *   furniture: [{x,z,rotation,width,depth,height,color,model}]
-     * }
+     * JSON von Flutter:
+     * center, roomSize,
+     * walls: [{ax,az,bx,bz,height,thickness,openings}],
+     * furniture: [...],
+     * showCeiling?: bool
      */
     window.loadScene = async function(jsonStr) {
       try {
@@ -259,20 +339,27 @@
         const cx = data.center?.x ?? 0;
         const cz = data.center?.z ?? 0;
         const roomSize = data.roomSize || 8;
+        const showCeiling = data.showCeiling === true;
 
-        // Boden-Bounds
         let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+        let maxH = 2.7;
         for (const w of (data.walls || [])) {
           minX = Math.min(minX, w.ax - cx, w.bx - cx);
           maxX = Math.max(maxX, w.ax - cx, w.bx - cx);
           minZ = Math.min(minZ, w.az - cz, w.bz - cz);
           maxZ = Math.max(maxZ, w.az - cz, w.bz - cz);
+          maxH = Math.max(maxH, w.height || 2.7);
         }
         if (!isFinite(minX)) { minX = -3; maxX = 3; minZ = -3; maxZ = 3; }
-        drawFloor(minX - 0.5, maxX + 0.5, minZ - 0.5, maxZ + 0.5);
+
+        const pad = 0.4;
+        drawFloorSlab(minX - pad, maxX + pad, minZ - pad, maxZ + pad);
         drawWalls(data.walls || [], cx, cz);
+        if (showCeiling) {
+          drawCeiling(minX - pad, maxX + pad, minZ - pad, maxZ + pad, maxH);
+        }
         await loadFurniture(data.furniture || [], cx, cz);
-        fitCamera(cx, cz, roomSize);
+        fitCamera(roomSize);
         errEl.style.display = 'none';
       } catch (e) {
         showError('Szene konnte nicht geladen werden: ' + (e.message || e));
@@ -280,9 +367,13 @@
     };
 
     window.resetView = function() {
-      controls.target.set(0, 0.9, 0);
+      controls.target.set(0, 1.0, 0);
       camera.position.set(6, 5, 8);
       controls.update();
+    };
+
+    window.setCeiling = function(on) {
+      // wird über loadScene mit showCeiling neu geladen
     };
 
     window.addEventListener('resize', () => {
@@ -298,7 +389,6 @@
     }
     animate();
 
-    // Signal an Flutter: bereit
     if (window.Room3DChannel) {
       window.Room3DChannel.postMessage('ready');
     }
